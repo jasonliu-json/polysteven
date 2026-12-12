@@ -7,7 +7,7 @@
 | Task | Where to do it |
 | --- | --- |
 | Create an invite | Google Sheets → **PolySteven → Add participant** |
-| Set an event’s bet limits | **Market draft** or live site → open market → **Edit bet limits** |
+| Set an event’s bet limits | **Events** → **Minimum bet** (I) and **Maximum bet** (J). For a draft, use **Market draft** → B9 and B10. |
 | Start a market | Google Sheets → **PolySteven → New market**, then **Publish market draft** |
 | Close betting | Wait for the deadline in **Events**. To close early, update that market’s deadline in column D. |
 | Resolve a market | Live site → closed market → **Resolve market → Preview settlement → Confirm outcome** |
@@ -34,17 +34,17 @@ The organizer’s row has **Organizer** set to `TRUE` in column D. Use that row�
    | B4 | **HKD** by default. The dropdown also supports **CAD**, **USD**, and **Practice points**. |
    | B5 | A future cutoff such as `2027-01-31 21:00` in the time zone shown in B7. An ISO timestamp such as `2027-02-01T05:00:00Z` also works. |
    | B6 | The criteria for Yes and No, the evidence to use, and when to void an inconclusive result |
-   | B9 | Optional minimum amount per bet, in the market’s stake unit |
-   | B10 | Optional maximum amount per bet, in the market’s stake unit |
+   | B9 | Minimum amount per bet. Blank uses HKD 10 on an HKD market. |
+   | B10 | Maximum amount per bet. Blank uses HKD 200 on an HKD market. |
 
 3. Choose **PolySteven → Publish market draft**. When **Market published** appears, refresh the site and open the market. Betting opens as soon as the draft is published.
-4. Check the new row in **Events** and its **Event tab** in column H. The script creates that tab and records one row per bet. Each row includes the bet ID, timestamp, participant ID, side and stake. For example, `725` represents 7.25 practice points or 7.25 units of the market’s currency.
+4. Check the new row in **Events**. Column G lists the **Event tab**, and **Resolution rules** is the last column. The script creates the event tab and records one row per bet. Each row includes the bet ID, timestamp, participant ID, side and stake. For example, `725` represents 7.25 practice points or 7.25 units of the market’s currency.
 
 The **Events** index holds up to 10 markets, including closed and resolved markets that are still listed. Practice points let you test the whole flow without a cash stake.
 
 ### Change a market’s bet limits
 
-Sign in with the organizer invite, open the market while betting is open, and click **Edit bet limits**. Enter a minimum, a maximum, or both, then click **Save bet limits**. Leave a field blank to clear that limit. The amounts apply to each new bet on that market for every bettor. Everyone can see the limits on the market page, and the server checks them when a bet is submitted.
+Open **Events** in Google Sheets and find the market by its question. Enter the amounts in **Minimum bet** (I) and **Maximum bet** (J). Enter numbers in the market’s stake unit, such as `10` for HKD 10. Clear either cell to remove that bound on a published market. The limits apply to each new bet on that market. Everyone can see them on the market page, and the server checks them when a bet is submitted. You can also change them from **Edit bet limits** on an open market while signed in with the organizer invite.
 
 ### Choose whether visitors see bettor names
 
@@ -56,7 +56,7 @@ On the live site, sign in with the organizer invite and open a market. In **Bett
 2. On the live site, open **Balances** or **My activity** and enter the organizer’s invite code. Return to **Markets** and open the closed market.
 3. Click **Resolve market**. Select **Yes wins**, **No wins**, or **Void market** according to the published rules.
 4. Click **Preview settlement** and review each payer, payee and amount. Use **Change outcome** if you need to revise the selection.
-5. Click **Confirm outcome**. The site publishes the result and locks the outcome. Verify the winning side on the market page and the **Outcome** value in column G of **Events**.
+5. Click **Confirm outcome**. The site publishes the result and locks the outcome. Verify the winning side on the market page and the **Outcome** value in column F of **Events**.
 
 The app splits the losing pool among winners in proportion to their winning stakes. For participants who bet on both sides, it offsets their stakes before preparing balances. A voided market or a market with bets on only one side produces no balances.
 
@@ -71,11 +71,11 @@ Open **Balances** to see who owes whom, the amount, the market and the settlemen
 
 ## 5. Archive a market and keep the Sheet tidy
 
-1. In **Events**, identify the market by its question and ID in columns B and A. Copy its complete row into the next free row of **Events archive**. Copy columns **A:H** and any configured fields in **I:K**. Use the same headers in the archive.
+1. In **Events**, identify the market by its question and ID in columns B and A. Copy the row into the next free row of **Events archive**, matching each value by column header. Add any missing headers for settings you want to retain.
 2. Verify the archived row matches, including the outcome and event tab name. Clear the copied cells from **Events**. The market drops out of the live list and frees a slot.
 3. Keep the event’s own tab and its existing name. You can hide an archived event tab from the tab bar and later reopen it from **View → Hidden sheets**. Resolved currency balances from the archive stay available to the relevant users. The practice event tab retains its bet and settlement records.
 
-The **Events** and **Events archive** rows link to their event tabs by exact name. Keep the **Participants**, **Market draft**, **Events**, **Events archive**, and referenced event tab names intact. If the live market list fails to load after a sheet edit, check that each active row’s column H still names an existing tab. Archive a retired market’s index row before clearing it from **Events**.
+The **Events** and **Events archive** rows link to their event tabs by exact name. Keep the **Participants**, **Market draft**, **Events**, **Events archive**, and referenced event tab names intact. If the live market list fails to load after a sheet edit, check that each active row’s **Event tab** in column G still names an existing tab. Archive a retired market’s index row before clearing it from **Events**.
 
 ## Source and deployment
 

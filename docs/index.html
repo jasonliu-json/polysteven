@@ -256,6 +256,7 @@ const Market = (() => {
 
   function checkBet(event, bet, now = Date.now()) {
     if (!event || status(event, now) !== 'open') throw new Error('This market is closed for betting.');
+    if (event.invalidLimits) throw new Error('The organizer needs to correct the market’s bet limits.');
     if (!SIDES.includes(bet.side)) throw new Error('Choose Yes or No.');
     if (!Number.isSafeInteger(bet.cents) || bet.cents < 1) {
       throw new Error('Enter a positive stake with up to two decimal places.');
@@ -451,7 +452,7 @@ const Market = (() => {
       if (!event) throw new Error('This market is unavailable.');
       if (status(event, now) !== 'open') throw new Error('Betting is closed for this market.');
       const limits = betLimits(input);
-      if ((event.minBetCents ?? null) === limits.minBetCents &&
+      if (!event.invalidLimits && (event.minBetCents ?? null) === limits.minBetCents &&
           (event.maxBetCents ?? null) === limits.maxBetCents) return null;
       return { event, ...limits };
     }
