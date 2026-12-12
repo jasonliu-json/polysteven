@@ -182,6 +182,10 @@
         if (action === 'bet') change.event.bets.push(change.bet);
         if (action === 'resolve') change.event.outcome = change.outcome;
         if (action === 'setBettorVisibility') change.event.showBettors = change.showBettors;
+        if (action === 'setBetLimits') {
+          change.event.minBetCents = change.minBetCents;
+          change.event.maxBetCents = change.maxBetCents;
+        }
         if (action === 'settle') change.event.ledger[change.transfer.id] = change.state;
         storage('localStorage', demoKey, JSON.stringify(demoData));
       }
@@ -443,6 +447,7 @@
     const state = Market.status(event);
     const title = state === 'open' ? 'Place a bet' : state === 'closed' ? 'Betting closed' : outcomeLabel(event.outcome);
     const user = snapshot.user;
+    const limits = limitSummary(event);
     const bets = (event.myBets || []).slice().reverse().map(bet => ({ event, bet }));
     app.innerHTML = `<a class="breadcrumb" href="#markets">Markets</a>
       <div class="detail-heading"><div class="card-top">${icon(event)}<span class="category">${categoryLabel(event)}</span>${badge(event)}</div>
@@ -454,6 +459,8 @@
         ${event.outcome && user ? `<section class="panel"><h2>${practice(event) ? 'Practice settlement' : 'Settlement'}</h2>${settlementList(event)}</section>` : ''}</div>
         <div class="stack"><section class="panel"><h2>${title}</h2>
           ${state === 'open' ? trades(event) + '<p class="muted">The percentages show how the pool is split. The final payout depends on the pool at closing.</p>' : ''}
+          ${state === 'open' && limits ? `<p class="muted">${html(limits)}</p>` : ''}
+          ${state === 'open' && user?.admin ? `<button class="button" type="button" data-edit-limits="${html(event.id)}">Edit bet limits</button>` : ''}
           ${state === 'closed' ? `<p class="muted">The organizer can now confirm the outcome.</p>
             ${user?.admin ? `<button class="button primary" type="button" data-resolve="${html(event.id)}">Resolve market</button>` : ''}` : ''}
           ${state === 'resolved' && user ? '<p class="muted">See the settlement balances for this result.</p>' : ''}</section>
@@ -473,17 +480,24 @@
       }).join('')}</ul>` : '<p class="muted">No settlement balances yet.</p>'}</section>`;
   }
 
+  function limitSummary(event) {
+    return [
+      event.minBetCents && `Minimum ${amount(event.minBetCents, event)}`,
+      event.maxBetCents && `Maximum ${amount(event.maxBetCents, event)}`
+    ].filter(Boolean).join(' · ');
+  }
+
   function render() {
     if (!snapshot) return;
     displayedStatuses = marketStatuses();
     const route = window.location.hash.slice(1);
+    const user = snapshot.user;
     const page = ['activity', 'balances'].includes(route) ? route : 'markets';
     el('main-nav').hidden = false;
     document.querySelectorAll('[data-nav]').forEach(link => {
       if (link.dataset.nav === page) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
-    const user = snapshot.user;
     el('header-tools').innerHTML = user ? `<span class="mode"><i class="dot"></i>${live ? 'Member access' : 'Demo mode'}</span>
       <button class="avatar" id="profile" type="button" aria-label="Account for ${html(user.name)}">${html(initials(user.name))}</button>` : '';
     el('footer-mode').textContent = live ? 'Google Sheets' : 'Sample markets · saved in this browser';
@@ -520,9 +534,11 @@
     if (!event || Market.status(event) !== 'open') return;
     if (!snapshot.user) return promptToJoin(event, side);
     const requestId = newId();
+    const limits = limitSummary(event);
     showModal('Bet ' + (side === 'YES' ? 'Yes' : 'No'), `<p class="muted dialog-text">${html(event.title)}</p>
       <form class="form" id="bet-form"><label>${practice(event) ? 'Stake in points' : 'Stake in ' + event.currency}<input class="field" name="amount"
-        required type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="15" autofocus></label>
+        required type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="15" ${limits ? 'aria-describedby="bet-limits"' : ''} autofocus></label>
+        ${limits ? `<p class="form-note muted" id="bet-limits">${html(limits)}</p>` : ''}
         <p class="form-note muted">Your stake is recorded now. Balances are calculated after the outcome is confirmed.</p>
         <p class="form-error" role="alert"></p><button class="button primary" type="submit">Place bet</button></form>`);
     requestSubmit(el('bet-form'), async values => {
@@ -530,6 +546,26 @@
       if (!cents) throw new Error('Enter a positive amount with up to two decimal places.');
       snapshot = await api('bet', { id: requestId, eventId: event.id, side, cents });
       onSuccess('Bet recorded.', event);
+    });
+  }
+
+  function openBetLimits(event) {
+    if (!event || !snapshot.user?.admin || Market.status(event) !== 'open') return;
+    const value = cents => cents == null ? '' : (cents / 100).toFixed(2);
+    showModal('Edit bet limits', `<p class="muted dialog-text">${html(event.title)}</p>
+      <form class="form" id="bet-limits-form">
+        <label>Minimum per bet<input class="field" name="min" type="text" inputmode="decimal" maxlength="15"
+          value="${value(event.minBetCents)}" autocomplete="off" autofocus></label>
+        <label>Maximum per bet<input class="field" name="max" type="text" inputmode="decimal" maxlength="15"
+          value="${value(event.maxBetCents)}" autocomplete="off"></label>
+        <p class="form-note muted">Amounts are in ${practice(event) ? 'practice points' : event.currency}. Leave a field blank to clear that limit.</p>
+        <p class="form-error" role="alert"></p>
+        <button class="button primary" type="submit">Save bet limits</button>
+      </form>`);
+    requestSubmit(el('bet-limits-form'), async fields => {
+      const limits = Market.betLimitsFromUnits(fields.get('min'), fields.get('max'));
+      snapshot = await api('setBetLimits', { eventId: event.id, ...limits });
+      onSuccess('Bet limits updated.');
     });
   }
 
@@ -668,6 +704,7 @@
     if (data.bet) openBet(eventFor(data.bet), data.side);
     if (data.resolve) openResolve(eventFor(data.resolve));
     if (data.bettorVisibility) toggleBettorVisibility(eventFor(data.bettorVisibility), button);
+    if (data.editLimits) openBetLimits(eventFor(data.editLimits));
     if (data.settlement) {
       const event = eventFor(data.event) || snapshot.archivedBalanceEvents?.find(item => item.id === data.event);
       openSettlement(event, data.settlement);

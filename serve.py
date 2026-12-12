@@ -16,7 +16,7 @@ PROJECT = Path(__file__).resolve().parent
 COOKIE = "polysteven_session"
 SESSION = re.compile(r"fcs_[a-f0-9]{64}")
 INVITE = re.compile(r"fc_[a-f0-9]{32}")
-ACTIONS = {"state", "signIn", "signOut", "bet", "previewResolution", "resolve", "settle", "setBettorVisibility"}
+ACTIONS = {"state", "signIn", "signOut", "bet", "previewResolution", "resolve", "settle", "setBettorVisibility", "setBetLimits"}
 MAX_AGE = 90 * 86400
 
 

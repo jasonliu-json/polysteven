@@ -7,6 +7,7 @@
 | Task | Where to do it |
 | --- | --- |
 | Create an invite | Google Sheets → **PolySteven → Add participant** |
+| Set an event’s bet limits | **Market draft** or live site → open market → **Edit bet limits** |
 | Start a market | Google Sheets → **PolySteven → New market**, then **Publish market draft** |
 | Close betting | Wait for the deadline in **Events**. To close early, update that market’s deadline in column D. |
 | Resolve a market | Live site → closed market → **Resolve market → Preview settlement → Confirm outcome** |
@@ -33,11 +34,17 @@ The organizer’s row has **Organizer** set to `TRUE` in column D. Use that row�
    | B4 | **HKD** by default. The dropdown also supports **CAD**, **USD**, and **Practice points**. |
    | B5 | A future cutoff such as `2027-01-31 21:00` in the time zone shown in B7. An ISO timestamp such as `2027-02-01T05:00:00Z` also works. |
    | B6 | The criteria for Yes and No, the evidence to use, and when to void an inconclusive result |
+   | B9 | Optional minimum amount per bet, in the market’s stake unit |
+   | B10 | Optional maximum amount per bet, in the market’s stake unit |
 
 3. Choose **PolySteven → Publish market draft**. When **Market published** appears, refresh the site and open the market. Betting opens as soon as the draft is published.
 4. Check the new row in **Events** and its **Event tab** in column H. The script creates that tab and records one row per bet. Each row includes the bet ID, timestamp, participant ID, side and stake. For example, `725` represents 7.25 practice points or 7.25 units of the market’s currency.
 
 The **Events** index holds up to 10 markets, including closed and resolved markets that are still listed. Practice points let you test the whole flow without a cash stake.
+
+### Change a market’s bet limits
+
+Sign in with the organizer invite, open the market while betting is open, and click **Edit bet limits**. Enter a minimum, a maximum, or both, then click **Save bet limits**. Leave a field blank to clear that limit. The amounts apply to each new bet on that market for every bettor. Everyone can see the limits on the market page, and the server checks them when a bet is submitted.
 
 ### Choose whether visitors see bettor names
 
@@ -64,7 +71,7 @@ Open **Balances** to see who owes whom, the amount, the market and the settlemen
 
 ## 5. Archive a market and keep the Sheet tidy
 
-1. In **Events**, identify the market by its question and ID in columns B and A. Copy its complete row into the next free row of **Events archive**. Copy columns **A:H**, plus column **I** if the **Show bettor names** field is present. Give the archive the same column I header when archiving that field for the first time.
+1. In **Events**, identify the market by its question and ID in columns B and A. Copy its complete row into the next free row of **Events archive**. Copy columns **A:H** and any configured fields in **I:K**. Use the same headers in the archive.
 2. Verify the archived row matches, including the outcome and event tab name. Clear the copied cells from **Events**. The market drops out of the live list and frees a slot.
 3. Keep the event’s own tab and its existing name. You can hide an archived event tab from the tab bar and later reopen it from **View → Hidden sheets**. Resolved currency balances from the archive stay available to the relevant users. The practice event tab retains its bet and settlement records.
 

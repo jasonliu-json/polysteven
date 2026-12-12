@@ -23,6 +23,13 @@ const Market = (() => {
     if (!Number.isSafeInteger(bet.cents) || bet.cents < 1) {
       throw new Error('Enter a positive stake with up to two decimal places.');
     }
+    const unit = event.currency === 'PTS' ? 'points' : event.currency;
+    if (event.minBetCents && bet.cents < event.minBetCents) {
+      throw new Error(`The minimum per bet is ${(event.minBetCents / 100).toFixed(2)} ${unit}.`);
+    }
+    if (event.maxBetCents && bet.cents > event.maxBetCents) {
+      throw new Error(`The maximum per bet is ${(event.maxBetCents / 100).toFixed(2)} ${unit}.`);
+    }
     if (event.bets.reduce((sum, item) => sum + item.cents, bet.cents) > MAX_POOL) {
       throw new Error('The amount exceeds the maximum this ledger can store.');
     }
@@ -121,6 +128,7 @@ const Market = (() => {
     const summary = {
       id: event.id, title: event.title, category: event.category, closesAt: event.closesAt,
       rules: event.rules, currency: event.currency, outcome: event.outcome,
+      minBetCents: event.minBetCents ?? null, maxBetCents: event.maxBetCents ?? null,
       pools: totals(event.bets), history: history(event.bets),
       bettorCount: new Set(event.bets.map(bet => bet.userId)).size
     };
@@ -158,6 +166,21 @@ const Market = (() => {
     };
   }
 
+  function betLimits(input) {
+    const { minBetCents, maxBetCents } = input;
+    const isLimit = amount => amount === null || (Number.isSafeInteger(amount) && amount > 0 && amount <= MAX_POOL);
+    if (!isLimit(minBetCents) || !isLimit(maxBetCents)) throw new Error('Enter positive bet limits with up to two decimal places.');
+    if (minBetCents !== null && maxBetCents !== null && minBetCents > maxBetCents) {
+      throw new Error('The minimum must be at or below the maximum.');
+    }
+    return { minBetCents, maxBetCents };
+  }
+
+  function betLimitsFromUnits(min, max) {
+    const toCents = value => String(value ?? '').trim() ? parseStake(value) ?? undefined : null;
+    return betLimits({ minBetCents: toCents(min), maxBetCents: toCents(max) });
+  }
+
   function apply(data, person, action, input, now = Date.now()) {
     const event = data.events.find(item => item.id === input.eventId);
     if (action === 'bet') {
@@ -187,6 +210,14 @@ const Market = (() => {
       throw new Error('Create markets from the PolySteven menu in Google Sheets.');
     }
     if (!person.admin) throw new Error('Only the organizer can manage markets.');
+    if (action === 'setBetLimits') {
+      if (!event) throw new Error('This market is unavailable.');
+      if (status(event, now) !== 'open') throw new Error('Betting is closed for this market.');
+      const limits = betLimits(input);
+      if ((event.minBetCents ?? null) === limits.minBetCents &&
+          (event.maxBetCents ?? null) === limits.maxBetCents) return null;
+      return { event, ...limits };
+    }
     if (action === 'setBettorVisibility') {
       if (!event) throw new Error('This market is unavailable.');
       if (typeof input.showBettors !== 'boolean') throw new Error('Choose whether to show bettor names.');
@@ -211,5 +242,5 @@ const Market = (() => {
     return { outcome: event.outcome, settlements: settlementRows(event, person, names) };
   }
 
-  return { LIMIT, CATEGORIES, status, parseStake, eventFields, apply, previewResolution, publicState, browse };
+  return { LIMIT, CATEGORIES, status, parseStake, betLimitsFromUnits, eventFields, apply, previewResolution, publicState, browse };
 })();

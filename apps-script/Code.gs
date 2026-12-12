@@ -7,10 +7,13 @@ const SESSION_REFRESH_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * SESSION_REFRESH_MS;
 const SITE_KEY_HASH = 'POLYSTEVEN_SITE_KEY_HASH';
 const PUBLIC_SITE_ENABLED = 'POLYSTEVEN_PUBLIC_SITE_ENABLED';
-const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'bet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility'];
+const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'bet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
 const EVENT_COLUMNS = ['ID', 'Question', 'Category', 'Closes at (ISO)', 'Currency', 'Resolution rules', 'Outcome', 'Event tab'];
 const BETTOR_VISIBILITY_COLUMN = EVENT_COLUMNS.length + 1;
-const BETTOR_VISIBILITY_HEADING = 'Show bettor names';
+const BETTOR_VISIBILITY_HEADINGS = ['Show bettor names'];
+const BET_LIMIT_COLUMN = BETTOR_VISIBILITY_COLUMN + BETTOR_VISIBILITY_HEADINGS.length;
+const BET_LIMIT_HEADINGS = ['Minimum bet', 'Maximum bet'];
+const DRAFT_BET_LIMIT_HEADINGS = ['Minimum per bet', 'Maximum per bet'];
 const USER_COLUMNS = ['ID', 'Name', 'Invite code', 'Organizer'];
 
 function doGet() {
@@ -109,6 +112,7 @@ function openForecastMarketDraft_() {
     const existing = spreadsheet.getSheetByName('Market draft');
     if (existing) {
       setDraftStakeUnitValidation_(existing);
+      initializeDraftBetLimits_(existing);
       return existing;
     }
     const sheet = makeTab_(spreadsheet, 'Market draft', ['Field', 'Value']);
@@ -124,6 +128,7 @@ function openForecastMarketDraft_() {
     sheet.getRange('B3').setDataValidation(SpreadsheetApp.newDataValidation()
       .requireValueInList(Market.CATEGORIES, true).setAllowInvalid(false).build());
     setDraftStakeUnitValidation_(sheet);
+    initializeDraftBetLimits_(sheet);
     sheet.getRange('B5').setNumberFormat('@').setNote('Enter YYYY-MM-DD HH:MM in the listed time zone, or paste an ISO timestamp with its offset.');
     sheet.getRange('B2:B8').setWrap(true);
     sheet.setColumnWidth(1, 200).setColumnWidth(2, 450);
@@ -138,6 +143,20 @@ function setDraftStakeUnitValidation_(draft) {
     .requireValueInList(['HKD', 'CAD', 'USD', 'Practice points'], true).setAllowInvalid(false).build());
 }
 
+function initializeDraftBetLimits_(draft) {
+  const range = draft.getRange('A9:B10');
+  if (range.isBlank()) {
+    range.setValues(DRAFT_BET_LIMIT_HEADINGS.map(heading => [heading, '']));
+    draft.getRange('B9:B10').setNumberFormat('0.00');
+  }
+}
+
+function draftBetLimitValues_(draft) {
+  const rows = draft.getRange('A9:B10').getValues();
+  return DRAFT_BET_LIMIT_HEADINGS.every((heading, i) => rows[i][0] === heading)
+    ? rows.map(row => row[1]) : null;
+}
+
 // Only the private Sheet menu calls this function. Apps Script hides underscore-suffixed functions from the web app.
 function publishForecastMarketDraft_() {
   const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
@@ -149,6 +168,7 @@ function publishForecastMarketDraft_() {
       const id = properties.getProperty(DRAFT_ID_KEY) || Utilities.getUuid();
       const index = spreadsheet.getSheetByName('Events');
       const ids = rows_(index, 1).map(([eventId]) => eventId).filter(Boolean);
+      const limitValues = draftBetLimitValues_(draft);
       if (!ids.includes(id)) {
         if (ids.length >= Market.LIMIT) throw new Error('This group already has 10 markets.');
         const [[title], [category], [unit], [closesAt], [rules]] = draft.getRange('B2:B6').getValues();
@@ -157,10 +177,12 @@ function publishForecastMarketDraft_() {
           closesAt: draftDeadline_(closesAt, spreadsheet.getSpreadsheetTimeZone())
         });
         properties.setProperty(DRAFT_ID_KEY, id);
-        createEvent_(spreadsheet, index, id, fields);
+        const limits = limitValues ? Market.betLimitsFromUnits(...limitValues) : {};
+        createEvent_(spreadsheet, index, id, { ...fields, ...limits });
         SpreadsheetApp.flush();
       }
       draft.getRangeList(['B2', 'B5:B6']).clearContent();
+      if (limitValues) draft.getRange('B9:B10').clearContent();
       draft.getRange('B8').setValue('Market published. It is ready in the PolySteven web app.');
       SpreadsheetApp.flush();
       properties.deleteProperty(DRAFT_ID_KEY);
@@ -317,11 +339,30 @@ function rows_(sheet, columns) {
   return length > 0 ? sheet.getRange(2, 1, length, columns).getValues() : [];
 }
 
+function hasManagedColumns_(sheet, firstColumn, headings) {
+  if (sheet.getMaxColumns() < firstColumn + headings.length - 1) return false;
+  const [existing] = sheet.getRange(1, firstColumn, 1, headings.length).getValues();
+  return headings.every((heading, i) => heading === existing[i]);
+}
+
+function ensureManagedColumns_(sheet, firstColumn, headings) {
+  if (hasManagedColumns_(sheet, firstColumn, headings)) return;
+  const width = sheet.getMaxColumns();
+  const lastColumn = firstColumn + headings.length - 1;
+  if (width < lastColumn) sheet.insertColumnsAfter(width, lastColumn - width);
+  if (!sheet.getRange(1, firstColumn, sheet.getLastRow(), headings.length).isBlank()) {
+    throw new Error(`The ${headings.join(' and ')} columns in ${sheet.getName()} are in use.`);
+  }
+  sheet.getRange(1, firstColumn, 1, headings.length).setValues([headings]).setFontWeight('bold');
+}
+
 function readEvents_(spreadsheet, index, include = () => true) {
-  const hasVisibility = index.getMaxColumns() >= BETTOR_VISIBILITY_COLUMN &&
-    index.getRange(1, BETTOR_VISIBILITY_COLUMN).getValue() === BETTOR_VISIBILITY_HEADING;
-  return rows_(index, hasVisibility ? BETTOR_VISIBILITY_COLUMN : EVENT_COLUMNS.length).flatMap((row, i) => {
-    const [id, title, category, closes, currency, rules, outcome, tab, visibility] = row;
+  const hasVisibility = hasManagedColumns_(index, BETTOR_VISIBILITY_COLUMN, BETTOR_VISIBILITY_HEADINGS);
+  const hasLimits = hasManagedColumns_(index, BET_LIMIT_COLUMN, BET_LIMIT_HEADINGS);
+  const width = hasLimits ? BET_LIMIT_COLUMN + BET_LIMIT_HEADINGS.length - 1
+    : hasVisibility ? BETTOR_VISIBILITY_COLUMN : EVENT_COLUMNS.length;
+  return rows_(index, width).flatMap((row, i) => {
+    const [id, title, category, closes, currency, rules, outcome, tab, visibility, min, max] = row;
     if (!id || !include(row)) return [];
     const sheet = spreadsheet.getSheetByName(tab);
     const closesAt = asIso_(closes);
@@ -331,7 +372,11 @@ function readEvents_(spreadsheet, index, include = () => true) {
       if (betId) bets.push({ id: betId, at: asIso_(at), userId, side, cents });
       if (settlementId) ledger[settlementId] = state;
     }
-    return [{ id, title, category, closesAt, currency, rules, outcome, bets, ledger, sheet, showBettors: visibility === true, indexRow: i + 2 }];
+    return [{
+      id, title, category, closesAt, currency, rules, outcome, bets, ledger, sheet, indexRow: i + 2,
+      showBettors: hasVisibility && visibility === true,
+      minBetCents: hasLimits ? Market.parseStake(min) : null, maxBetCents: hasLimits ? Market.parseStake(max) : null
+    }];
   });
 }
 
@@ -340,6 +385,8 @@ function asIso_(value) {
 }
 
 function createEvent_(spreadsheet, index, id, fields) {
+  const hasLimits = Boolean(fields.minBetCents || fields.maxBetCents);
+  if (hasLimits) ensureManagedColumns_(index, BET_LIMIT_COLUMN, BET_LIMIT_HEADINGS);
   const shortTitle = fields.title.replace(/[^a-zA-Z0-9 ]/g, '').trim().slice(0, 48);
   const tab = 'Market ' + id.slice(0, 8) + (shortTitle ? ' - ' + shortTitle : '');
   const amountHeading = fields.currency === 'PTS' ? 'Stake (hundredths of a point)' : 'Amount (cents)';
@@ -347,7 +394,13 @@ function createEvent_(spreadsheet, index, id, fields) {
     'Bet ID', 'Placed at (ISO)', 'Participant ID', 'Side', amountHeading, '',
     'Settlement ID', 'Settlement state', 'Updated at (ISO)', 'Updated by'
   ]);
-  index.appendRow([id, cellText_(fields.title), fields.category, fields.closesAt, fields.currency, cellText_(fields.rules), '', tab]);
+  const row = [id, cellText_(fields.title), fields.category, fields.closesAt, fields.currency, cellText_(fields.rules), '', tab];
+  if (hasLimits) row.push('', ...limitAmounts_(fields));
+  index.appendRow(row);
+}
+
+function limitAmounts_(limits) {
+  return [limits.minBetCents, limits.maxBetCents].map(limit => limit == null ? '' : limit / 100);
 }
 
 function writeChange_(index, person, action, change) {
@@ -360,18 +413,15 @@ function writeChange_(index, person, action, change) {
     index.getRange(event.indexRow, 7).setValue(change.outcome);
     event.outcome = change.outcome;
   } else if (action === 'setBettorVisibility') {
-    const column = BETTOR_VISIBILITY_COLUMN;
-    const width = index.getMaxColumns();
-    if (width < column) index.insertColumnsAfter(width, column - width);
-    const heading = index.getRange(1, column);
-    if (heading.getValue() !== BETTOR_VISIBILITY_HEADING) {
-      if (!index.getRange(1, column, index.getLastRow()).isBlank()) {
-        throw new Error('Column I in Events is in use. Move its contents before changing bettor visibility.');
-      }
-      heading.setValue(BETTOR_VISIBILITY_HEADING).setFontWeight('bold');
-    }
-    index.getRange(event.indexRow, column).setValue(change.showBettors);
+    ensureManagedColumns_(index, BETTOR_VISIBILITY_COLUMN, BETTOR_VISIBILITY_HEADINGS);
+    index.getRange(event.indexRow, BETTOR_VISIBILITY_COLUMN).setValue(change.showBettors);
     event.showBettors = change.showBettors;
+  } else if (action === 'setBetLimits') {
+    ensureManagedColumns_(index, BET_LIMIT_COLUMN, BET_LIMIT_HEADINGS);
+    index.getRange(event.indexRow, BET_LIMIT_COLUMN, 1, BET_LIMIT_HEADINGS.length)
+      .setNumberFormat('0.00').setValues([limitAmounts_(change)]);
+    event.minBetCents = change.minBetCents;
+    event.maxBetCents = change.maxBetCents;
   } else if (action === 'settle') {
     const id = change.transfer.id;
     const entries = rows_(event.sheet, 9);
