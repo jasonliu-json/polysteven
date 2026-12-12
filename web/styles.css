@@ -143,6 +143,8 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .list-title { display: flex; gap: 14px; justify-content: space-between; align-items: baseline; }
 .balance-amount { flex-shrink: 0; white-space: nowrap; }
 .list-title a:hover { color: var(--mint); }
+.bettor-visibility { margin-top: 14px; }
+.bettor-visibility .button[aria-pressed="true"] { border-color: var(--mint); }
 .list .meta { color: var(--muted); font-size: .85rem; }
 .list .button { margin-top: 8px; }
 .pill-yes { color: var(--mint); }

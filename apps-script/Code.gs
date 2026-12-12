@@ -7,8 +7,10 @@ const SESSION_REFRESH_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * SESSION_REFRESH_MS;
 const SITE_KEY_HASH = 'POLYSTEVEN_SITE_KEY_HASH';
 const PUBLIC_SITE_ENABLED = 'POLYSTEVEN_PUBLIC_SITE_ENABLED';
-const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'bet', 'previewResolution', 'resolve', 'settle'];
+const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'bet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility'];
 const EVENT_COLUMNS = ['ID', 'Question', 'Category', 'Closes at (ISO)', 'Currency', 'Resolution rules', 'Outcome', 'Event tab'];
+const BETTOR_VISIBILITY_COLUMN = EVENT_COLUMNS.length + 1;
+const BETTOR_VISIBILITY_HEADING = 'Show bettor names';
 const USER_COLUMNS = ['ID', 'Name', 'Invite code', 'Organizer'];
 
 function doGet() {
@@ -36,7 +38,11 @@ function doPost(request) {
     if (body.action === 'browse') {
       return siteResponse_({ result: withLock_(() => {
         const spreadsheet = spreadsheet_();
-        return Market.browse(readEvents_(spreadsheet, spreadsheet.getSheetByName('Events')));
+        const events = readEvents_(spreadsheet, spreadsheet.getSheetByName('Events'));
+        const users = events.some(event => event.showBettors)
+          ? rows_(spreadsheet.getSheetByName('Participants'), 2).map(([id, name]) => ({ id, name }))
+          : [];
+        return Market.browse(events, users);
       }) });
     }
     if (!SITE_ACTIONS.includes(body.action)) return siteResponse_({ error: 'Unknown action.' });
@@ -312,8 +318,10 @@ function rows_(sheet, columns) {
 }
 
 function readEvents_(spreadsheet, index, include = () => true) {
-  return rows_(index, EVENT_COLUMNS.length).flatMap((row, i) => {
-    const [id, title, category, closes, currency, rules, outcome, tab] = row;
+  const hasVisibility = index.getMaxColumns() >= BETTOR_VISIBILITY_COLUMN &&
+    index.getRange(1, BETTOR_VISIBILITY_COLUMN).getValue() === BETTOR_VISIBILITY_HEADING;
+  return rows_(index, hasVisibility ? BETTOR_VISIBILITY_COLUMN : EVENT_COLUMNS.length).flatMap((row, i) => {
+    const [id, title, category, closes, currency, rules, outcome, tab, visibility] = row;
     if (!id || !include(row)) return [];
     const sheet = spreadsheet.getSheetByName(tab);
     const closesAt = asIso_(closes);
@@ -323,7 +331,7 @@ function readEvents_(spreadsheet, index, include = () => true) {
       if (betId) bets.push({ id: betId, at: asIso_(at), userId, side, cents });
       if (settlementId) ledger[settlementId] = state;
     }
-    return [{ id, title, category, closesAt, currency, rules, outcome, bets, ledger, sheet, indexRow: i + 2 }];
+    return [{ id, title, category, closesAt, currency, rules, outcome, bets, ledger, sheet, showBettors: visibility === true, indexRow: i + 2 }];
   });
 }
 
@@ -351,6 +359,19 @@ function writeChange_(index, person, action, change) {
   } else if (action === 'resolve') {
     index.getRange(event.indexRow, 7).setValue(change.outcome);
     event.outcome = change.outcome;
+  } else if (action === 'setBettorVisibility') {
+    const column = BETTOR_VISIBILITY_COLUMN;
+    const width = index.getMaxColumns();
+    if (width < column) index.insertColumnsAfter(width, column - width);
+    const heading = index.getRange(1, column);
+    if (heading.getValue() !== BETTOR_VISIBILITY_HEADING) {
+      if (!index.getRange(1, column, index.getLastRow()).isBlank()) {
+        throw new Error('Column I in Events is in use. Move its contents before changing bettor visibility.');
+      }
+      heading.setValue(BETTOR_VISIBILITY_HEADING).setFontWeight('bold');
+    }
+    index.getRange(event.indexRow, column).setValue(change.showBettors);
+    event.showBettors = change.showBettors;
   } else if (action === 'settle') {
     const id = change.transfer.id;
     const entries = rows_(event.sheet, 9);

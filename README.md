@@ -39,6 +39,10 @@ The organizer’s row has **Organizer** set to `TRUE` in column D. Use that row�
 
 The **Events** index holds up to 10 markets, including closed and resolved markets that are still listed. Practice points let you test the whole flow without a cash stake.
 
+### Choose whether visitors see bettor names
+
+On the live site, sign in with the organizer invite and open a market. In **Bettors**, click **Show bettor names to visitors** to turn name visibility on or off for that market. Names start hidden. The organizer can see the list in either setting. When enabled, guests and signed-in members see each bettor’s display name once. The setting reveals display names only.
+
 ## 3. End betting and confirm an outcome
 
 1. At the scheduled cutoff, the server stops taking bets and the market shows **Betting closed**. To close early, find the exact question in **Events** and set its **Closes at (ISO)** cell in column D to the current time or a past time. Use an ISO timestamp with `Z` or an explicit offset. Reload the site and verify **Betting closed** appears.
@@ -60,8 +64,8 @@ Open **Balances** to see who owes whom, the amount, the market and the settlemen
 
 ## 5. Archive a market and keep the Sheet tidy
 
-1. In **Events**, identify the market by its question and ID in columns B and A. Copy its complete **A:H** row into the next free row of **Events archive**, which uses the same headers.
-2. Verify the archived row matches, including the outcome and event tab name. Clear the market’s original **A:H** cells in **Events**. It drops out of the live market list and frees a slot.
+1. In **Events**, identify the market by its question and ID in columns B and A. Copy its complete row into the next free row of **Events archive**. Copy columns **A:H**, plus column **I** if the **Show bettor names** field is present. Give the archive the same column I header when archiving that field for the first time.
+2. Verify the archived row matches, including the outcome and event tab name. Clear the copied cells from **Events**. The market drops out of the live list and frees a slot.
 3. Keep the event’s own tab and its existing name. You can hide an archived event tab from the tab bar and later reopen it from **View → Hidden sheets**. Resolved currency balances from the archive stay available to the relevant users. The practice event tab retains its bet and settlement records.
 
 The **Events** and **Events archive** rows link to their event tabs by exact name. Keep the **Participants**, **Market draft**, **Events**, **Events archive**, and referenced event tab names intact. If the live market list fails to load after a sheet edit, check that each active row’s column H still names an existing tab. Archive a retired market’s index row before clearing it from **Events**.

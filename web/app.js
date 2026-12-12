@@ -101,6 +101,8 @@
     refreshId++;
     modal.close();
     if (siteApi) {
+      app.innerHTML = '<p class="loading">Loading markets…</p>';
+      el('header-tools').replaceChildren();
       if (message) announce(message);
       return start();
     }
@@ -179,6 +181,7 @@
       if (change) {
         if (action === 'bet') change.event.bets.push(change.bet);
         if (action === 'resolve') change.event.outcome = change.outcome;
+        if (action === 'setBettorVisibility') change.event.showBettors = change.showBettors;
         if (action === 'settle') change.event.ledger[change.transfer.id] = change.state;
         storage('localStorage', demoKey, JSON.stringify(demoData));
       }
@@ -417,6 +420,21 @@
         '<p class="muted">No settlement balances yet.</p>'}</section>`;
   }
 
+  function bettorPanel(event, organizer) {
+    const names = event.bettorNames || [];
+    if (!organizer && !names.length) return '';
+    const visible = event.showBettors === true;
+    return `<section class="panel" aria-labelledby="bettors-heading">
+      <h2 id="bettors-heading">Bettors</h2>
+      ${names.length ? `<ul class="list">${names.map(name => `<li>${html(name)}</li>`).join('')}</ul>` :
+        '<p class="muted">No bettor names yet.</p>'}
+      ${organizer ? `<div class="bettor-visibility">
+        <p class="muted">${visible ? 'Display names are visible to visitors.' : 'Display names are visible to the organizer.'}</p>
+        <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names to visitors</button>
+      </div>` : ''}
+    </section>`;
+  }
+
   function renderDetail(event) {
     if (!event) {
       app.innerHTML = '<a class="breadcrumb" href="#markets">Markets</a><h1>Market unavailable</h1>';
@@ -432,6 +450,7 @@
         <span>${amount(pool(event), event)} pool</span><span>${event.bettorCount} ${event.bettorCount === 1 ? 'bettor' : 'bettors'}</span></div></div>
       <div class="detail"><div class="stack"><section class="panel"><h2>Pool history</h2>${chart(event, 'detail-chart')}</section>
         <section class="panel"><h2>Resolution rules</h2><p class="rules muted">${html(event.rules)}</p></section>
+        ${bettorPanel(event, user?.admin)}
         ${event.outcome && user ? `<section class="panel"><h2>${practice(event) ? 'Practice settlement' : 'Settlement'}</h2>${settlementList(event)}</section>` : ''}</div>
         <div class="stack"><section class="panel"><h2>${title}</h2>
           ${state === 'open' ? trades(event) + '<p class="muted">The percentages show how the pool is split. The final payout depends on the pool at closing.</p>' : ''}
@@ -623,12 +642,32 @@
     });
   }
 
+  async function toggleBettorVisibility(event, button) {
+    if (!event || !snapshot.user?.admin || waiting) return;
+    const showBettors = !event.showBettors;
+    button.disabled = true;
+    waiting++;
+    refreshId++;
+    try {
+      snapshot = await api('setBettorVisibility', { eventId: event.id, showBettors });
+      render();
+      if (window.location.hash === eventLink(event)) app.querySelector('[data-bettor-visibility]')?.focus();
+      announce(showBettors ? 'Bettor names are visible to visitors.' : 'Bettor names are hidden from visitors.');
+    } catch (error) {
+      button.disabled = false;
+      announce(errorText(error));
+    } finally {
+      waiting--;
+    }
+  }
+
   app.addEventListener('click', click => {
     const button = click.target.closest('button');
     if (!button) return;
     const data = button.dataset;
     if (data.bet) openBet(eventFor(data.bet), data.side);
     if (data.resolve) openResolve(eventFor(data.resolve));
+    if (data.bettorVisibility) toggleBettorVisibility(eventFor(data.bettorVisibility), button);
     if (data.settlement) {
       const event = eventFor(data.event) || snapshot.archivedBalanceEvents?.find(item => item.id === data.event);
       openSettlement(event, data.settlement);

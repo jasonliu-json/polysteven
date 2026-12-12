@@ -156,6 +156,8 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .list-title { display: flex; gap: 14px; justify-content: space-between; align-items: baseline; }
 .balance-amount { flex-shrink: 0; white-space: nowrap; }
 .list-title a:hover { color: var(--mint); }
+.bettor-visibility { margin-top: 14px; }
+.bettor-visibility .button[aria-pressed="true"] { border-color: var(--mint); }
 .list .meta { color: var(--muted); font-size: .85rem; }
 .list .button { margin-top: 8px; }
 .pill-yes { color: var(--mint); }
@@ -352,17 +354,27 @@ const Market = (() => {
       }));
   }
 
-  function marketSummary(event) {
-    return {
+  function marketSummary(event, names, organizer = false) {
+    const summary = {
       id: event.id, title: event.title, category: event.category, closesAt: event.closesAt,
       rules: event.rules, currency: event.currency, outcome: event.outcome,
       pools: totals(event.bets), history: history(event.bets),
       bettorCount: new Set(event.bets.map(bet => bet.userId)).size
     };
+    const showBettors = event.showBettors === true;
+    if (showBettors || organizer) {
+      summary.bettorNames = [...new Set(event.bets.map(bet => bet.userId))]
+        .map(id => names.get(id))
+        .filter(name => typeof name === 'string' && name.trim())
+        .sort((first, second) => first.localeCompare(second));
+    }
+    if (organizer) summary.showBettors = showBettors;
+    return summary;
   }
 
-  function browse(events) {
-    return { user: null, events: events.map(marketSummary) };
+  function browse(events, users = []) {
+    const names = new Map(users.map(person => [person.id, person.name]));
+    return { user: null, events: events.map(event => marketSummary(event, names)) };
   }
 
   function publicState(data, userId) {
@@ -376,7 +388,7 @@ const Market = (() => {
         return balances.length ? [{ id: event.id, title: event.title, currency: event.currency, settlements: balances }] : [];
       }),
       events: data.events.map(event => ({
-        ...marketSummary(event),
+        ...marketSummary(event, names, user.admin),
         myBets: event.bets.filter(bet => bet.userId === user.id).map(({ id, side, cents, at }) => ({ id, side, cents, at })),
         settlements: settlementRows(event, user, names)
       }))
@@ -412,6 +424,12 @@ const Market = (() => {
       throw new Error('Create markets from the PolySteven menu in Google Sheets.');
     }
     if (!person.admin) throw new Error('Only the organizer can manage markets.');
+    if (action === 'setBettorVisibility') {
+      if (!event) throw new Error('This market is unavailable.');
+      if (typeof input.showBettors !== 'boolean') throw new Error('Choose whether to show bettor names.');
+      if ((event.showBettors === true) === input.showBettors) return null;
+      return { event, showBettors: input.showBettors };
+    }
     if (action === 'resolve') {
       if (!event) throw new Error('This market is unavailable.');
       if (event.outcome && event.outcome === input.outcome) return null;
@@ -537,6 +555,8 @@ const Market = (() => {
     refreshId++;
     modal.close();
     if (siteApi) {
+      app.innerHTML = '<p class="loading">Loading markets…</p>';
+      el('header-tools').replaceChildren();
       if (message) announce(message);
       return start();
     }
@@ -615,6 +635,7 @@ const Market = (() => {
       if (change) {
         if (action === 'bet') change.event.bets.push(change.bet);
         if (action === 'resolve') change.event.outcome = change.outcome;
+        if (action === 'setBettorVisibility') change.event.showBettors = change.showBettors;
         if (action === 'settle') change.event.ledger[change.transfer.id] = change.state;
         storage('localStorage', demoKey, JSON.stringify(demoData));
       }
@@ -853,6 +874,21 @@ const Market = (() => {
         '<p class="muted">No settlement balances yet.</p>'}</section>`;
   }
 
+  function bettorPanel(event, organizer) {
+    const names = event.bettorNames || [];
+    if (!organizer && !names.length) return '';
+    const visible = event.showBettors === true;
+    return `<section class="panel" aria-labelledby="bettors-heading">
+      <h2 id="bettors-heading">Bettors</h2>
+      ${names.length ? `<ul class="list">${names.map(name => `<li>${html(name)}</li>`).join('')}</ul>` :
+        '<p class="muted">No bettor names yet.</p>'}
+      ${organizer ? `<div class="bettor-visibility">
+        <p class="muted">${visible ? 'Display names are visible to visitors.' : 'Display names are visible to the organizer.'}</p>
+        <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names to visitors</button>
+      </div>` : ''}
+    </section>`;
+  }
+
   function renderDetail(event) {
     if (!event) {
       app.innerHTML = '<a class="breadcrumb" href="#markets">Markets</a><h1>Market unavailable</h1>';
@@ -868,6 +904,7 @@ const Market = (() => {
         <span>${amount(pool(event), event)} pool</span><span>${event.bettorCount} ${event.bettorCount === 1 ? 'bettor' : 'bettors'}</span></div></div>
       <div class="detail"><div class="stack"><section class="panel"><h2>Pool history</h2>${chart(event, 'detail-chart')}</section>
         <section class="panel"><h2>Resolution rules</h2><p class="rules muted">${html(event.rules)}</p></section>
+        ${bettorPanel(event, user?.admin)}
         ${event.outcome && user ? `<section class="panel"><h2>${practice(event) ? 'Practice settlement' : 'Settlement'}</h2>${settlementList(event)}</section>` : ''}</div>
         <div class="stack"><section class="panel"><h2>${title}</h2>
           ${state === 'open' ? trades(event) + '<p class="muted">The percentages show how the pool is split. The final payout depends on the pool at closing.</p>' : ''}
@@ -1059,12 +1096,32 @@ const Market = (() => {
     });
   }
 
+  async function toggleBettorVisibility(event, button) {
+    if (!event || !snapshot.user?.admin || waiting) return;
+    const showBettors = !event.showBettors;
+    button.disabled = true;
+    waiting++;
+    refreshId++;
+    try {
+      snapshot = await api('setBettorVisibility', { eventId: event.id, showBettors });
+      render();
+      if (window.location.hash === eventLink(event)) app.querySelector('[data-bettor-visibility]')?.focus();
+      announce(showBettors ? 'Bettor names are visible to visitors.' : 'Bettor names are hidden from visitors.');
+    } catch (error) {
+      button.disabled = false;
+      announce(errorText(error));
+    } finally {
+      waiting--;
+    }
+  }
+
   app.addEventListener('click', click => {
     const button = click.target.closest('button');
     if (!button) return;
     const data = button.dataset;
     if (data.bet) openBet(eventFor(data.bet), data.side);
     if (data.resolve) openResolve(eventFor(data.resolve));
+    if (data.bettorVisibility) toggleBettorVisibility(eventFor(data.bettorVisibility), button);
     if (data.settlement) {
       const event = eventFor(data.event) || snapshot.archivedBalanceEvents?.find(item => item.id === data.event);
       openSettlement(event, data.settlement);

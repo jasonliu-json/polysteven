@@ -117,17 +117,27 @@ const Market = (() => {
       }));
   }
 
-  function marketSummary(event) {
-    return {
+  function marketSummary(event, names, organizer = false) {
+    const summary = {
       id: event.id, title: event.title, category: event.category, closesAt: event.closesAt,
       rules: event.rules, currency: event.currency, outcome: event.outcome,
       pools: totals(event.bets), history: history(event.bets),
       bettorCount: new Set(event.bets.map(bet => bet.userId)).size
     };
+    const showBettors = event.showBettors === true;
+    if (showBettors || organizer) {
+      summary.bettorNames = [...new Set(event.bets.map(bet => bet.userId))]
+        .map(id => names.get(id))
+        .filter(name => typeof name === 'string' && name.trim())
+        .sort((first, second) => first.localeCompare(second));
+    }
+    if (organizer) summary.showBettors = showBettors;
+    return summary;
   }
 
-  function browse(events) {
-    return { user: null, events: events.map(marketSummary) };
+  function browse(events, users = []) {
+    const names = new Map(users.map(person => [person.id, person.name]));
+    return { user: null, events: events.map(event => marketSummary(event, names)) };
   }
 
   function publicState(data, userId) {
@@ -141,7 +151,7 @@ const Market = (() => {
         return balances.length ? [{ id: event.id, title: event.title, currency: event.currency, settlements: balances }] : [];
       }),
       events: data.events.map(event => ({
-        ...marketSummary(event),
+        ...marketSummary(event, names, user.admin),
         myBets: event.bets.filter(bet => bet.userId === user.id).map(({ id, side, cents, at }) => ({ id, side, cents, at })),
         settlements: settlementRows(event, user, names)
       }))
@@ -177,6 +187,12 @@ const Market = (() => {
       throw new Error('Create markets from the PolySteven menu in Google Sheets.');
     }
     if (!person.admin) throw new Error('Only the organizer can manage markets.');
+    if (action === 'setBettorVisibility') {
+      if (!event) throw new Error('This market is unavailable.');
+      if (typeof input.showBettors !== 'boolean') throw new Error('Choose whether to show bettor names.');
+      if ((event.showBettors === true) === input.showBettors) return null;
+      return { event, showBettors: input.showBettors };
+    }
     if (action === 'resolve') {
       if (!event) throw new Error('This market is unavailable.');
       if (event.outcome && event.outcome === input.outcome) return null;
