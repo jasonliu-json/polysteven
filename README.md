@@ -30,7 +30,7 @@ The organizer’s row has **Organizer** set to `TRUE` in column D. Use that row�
    | --- | --- |
    | B2 | A question that can be answered Yes or No, between 8 and 110 characters |
    | B3 | A category from the dropdown |
-   | B4 | **CAD**, **USD**, or **Practice points** |
+   | B4 | **HKD** by default. The dropdown also supports **CAD**, **USD**, and **Practice points**. |
    | B5 | A future cutoff such as `2027-01-31 21:00` in the time zone shown in B7. An ISO timestamp such as `2027-02-01T05:00:00Z` also works. |
    | B6 | The criteria for Yes and No, the evidence to use, and when to void an inconclusive result |
 
@@ -56,13 +56,13 @@ Open **Balances** to see who owes whom, the amount, the market and the settlemen
 - **Outstanding** is the initial status for an unpaid balance.
 - **Record debt** changes the status to **Debt recorded** so the group can track payment later.
 - **Mark paid** closes the balance after the payee receives payment. The payee or organizer can update the status.
-- **Request via Venmo** (USD) or **Request via Interac e-Transfer** (CAD) prepares the payer, amount and market note. The payee sends the request using the payment provider’s own flow. Practice balances use points and offer the record and paid controls.
+- **Request via Venmo** (USD) or **Request via Interac e-Transfer** (CAD) prepares the payer, amount and market note. The payee sends the request using the payment provider’s own flow. For HKD, arrange payment directly and use **Record debt** or **Mark paid** to update the ledger. Practice balances use points and offer the same status controls.
 
 ## 5. Archive a market and keep the Sheet tidy
 
 1. In **Events**, identify the market by its question and ID in columns B and A. Copy its complete **A:H** row into the next free row of **Events archive**, which uses the same headers.
 2. Verify the archived row matches, including the outcome and event tab name. Clear the market’s original **A:H** cells in **Events**. It drops out of the live market list and frees a slot.
-3. Keep the event’s own tab and its existing name. You can hide an archived event tab from the tab bar and later reopen it from **View → Hidden sheets**. Resolved CAD and USD balances from the archive stay available to the relevant users. The practice event tab retains its bet and settlement records.
+3. Keep the event’s own tab and its existing name. You can hide an archived event tab from the tab bar and later reopen it from **View → Hidden sheets**. Resolved currency balances from the archive stay available to the relevant users. The practice event tab retains its bet and settlement records.
 
 The **Events** and **Events archive** rows link to their event tabs by exact name. Keep the **Participants**, **Market draft**, **Events**, **Events archive**, and referenced event tab names intact. If the live market list fails to load after a sheet edit, check that each active row’s column H still names an existing tab. Archive a retired market’s index row before clearing it from **Events**.
 

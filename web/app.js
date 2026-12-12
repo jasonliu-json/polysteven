@@ -364,7 +364,7 @@
 
   function renderMarkets() {
     const featured = featuredEvent();
-    app.innerHTML = `<div class="intro"><div><h1>Explore markets</h1><p>Browse events and place a Yes or No bet.</p></div></div>
+    app.innerHTML = `<div class="intro"><h1>Explore markets</h1></div>
       <div id="featured">${featured ? `<section class="hero" aria-label="Featured market"><div class="hero-copy">
         <span class="eyebrow"><i class="dot"></i> Open market</span>
         <h2><a href="${eventLink(featured)}">${html(featured.title)}</a></h2>
@@ -549,6 +549,7 @@
     const row = event?.settlements.find(item => item.id === id);
     if (!row || row.state === 'paid' || (!snapshot.user.admin && row.to !== snapshot.user.id)) return;
     const balance = amount(row.cents, event);
+    const paymentRequest = ['CAD', 'USD'].includes(event.currency);
     const venmo = event.currency === 'USD';
     const service = venmo ? 'Venmo' : 'Interac e-Transfer';
     // Apps Script's HTML rewriter can interpret slashes in inline URLs as comments.
@@ -557,7 +558,7 @@
     const requestAction = venmo ? 'Open Venmo' : 'Interac instructions';
     showModal(practice(event) ? 'Settle practice balance' : 'Settle balance', `<p class="dialog-text"><strong>${html(row.fromName)}</strong> owes <strong>${html(row.toName)}</strong> ${balance}.</p>
       <div class="settle-buttons">
-        ${practice(event) ? '' : `<button class="button" type="button" id="show-request">Request via ${service}</button>`}
+        ${paymentRequest ? `<button class="button" type="button" id="show-request">Request via ${service}</button>` : ''}
         ${row.state !== 'debt' ? '<button class="button" type="button" data-state="debt">Record debt</button>' : ''}
         <button class="button" type="button" data-state="paid">Mark paid</button>
       </div>

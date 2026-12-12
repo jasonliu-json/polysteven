@@ -101,12 +101,15 @@ function openForecastMarketDraft_() {
   const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
   const draft = withLock_(() => {
     const existing = spreadsheet.getSheetByName('Market draft');
-    if (existing) return existing;
+    if (existing) {
+      setDraftStakeUnitValidation_(existing);
+      return existing;
+    }
     const sheet = makeTab_(spreadsheet, 'Market draft', ['Field', 'Value']);
     sheet.getRange('A2:B8').setValues([
       ['Market question', ''],
       ['Category', 'Other'],
-      ['Stake unit', 'CAD'],
+      ['Stake unit', 'HKD'],
       ['Betting closes', ''],
       ['Resolution rules', ''],
       ['Time zone for local deadlines', spreadsheet.getSpreadsheetTimeZone()],
@@ -114,8 +117,7 @@ function openForecastMarketDraft_() {
     ]);
     sheet.getRange('B3').setDataValidation(SpreadsheetApp.newDataValidation()
       .requireValueInList(Market.CATEGORIES, true).setAllowInvalid(false).build());
-    sheet.getRange('B4').setDataValidation(SpreadsheetApp.newDataValidation()
-      .requireValueInList(['CAD', 'USD', 'Practice points'], true).setAllowInvalid(false).build());
+    setDraftStakeUnitValidation_(sheet);
     sheet.getRange('B5').setNumberFormat('@').setNote('Enter YYYY-MM-DD HH:MM in the listed time zone, or paste an ISO timestamp with its offset.');
     sheet.getRange('B2:B8').setWrap(true);
     sheet.setColumnWidth(1, 200).setColumnWidth(2, 450);
@@ -123,6 +125,11 @@ function openForecastMarketDraft_() {
   });
   spreadsheet.setActiveSheet(draft);
   draft.getRange('B2').activate();
+}
+
+function setDraftStakeUnitValidation_(draft) {
+  draft.getRange('B4').setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInList(['HKD', 'CAD', 'USD', 'Practice points'], true).setAllowInvalid(false).build());
 }
 
 // Only the private Sheet menu calls this function. Apps Script hides underscore-suffixed functions from the web app.

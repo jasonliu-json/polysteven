@@ -36,7 +36,7 @@ const Market = (() => {
     if (title.length < 8 || title.length > 110) throw new Error('Use 8 to 110 characters for the market question.');
     if (!rules || rules.length > 700) throw new Error('Add resolution rules of up to 700 characters.');
     if (!CATEGORIES.includes(input.category)) throw new Error('Choose a category.');
-    if (!['CAD', 'USD', 'PTS'].includes(input.currency)) throw new Error('Choose CAD, USD or practice points.');
+    if (!['HKD', 'CAD', 'USD', 'PTS'].includes(input.currency)) throw new Error('Choose HKD, CAD, USD or practice points.');
     if (!Number.isFinite(closes) || closes <= now) throw new Error('Choose a closing date in the future.');
     return { title, rules, category: input.category, currency: input.currency, closesAt: new Date(closes).toISOString() };
   }
