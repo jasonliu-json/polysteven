@@ -1,0 +1,4 @@
+.DS_Store
+dist/
+.polysteven-local.json
+__pycache__/

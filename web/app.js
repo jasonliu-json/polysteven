@@ -1,0 +1,719 @@
+(() => {
+  'use strict';
+
+  const siteApi = document.querySelector('meta[name="polysteven-api"]')?.content;
+  const pagesSite = Boolean(siteApi?.startsWith('https://'));
+  const cookieSite = Boolean(siteApi && !pagesSite);
+  const live = Boolean(siteApi || window.google?.script?.run);
+  const app = document.getElementById('app');
+  const modal = document.getElementById('modal');
+  const toast = document.getElementById('toast');
+  const demoKey = 'forecast-club-demo-v1';
+  const sessionKey = pagesSite ? 'polysteven-pages-session' : 'forecast-club-session';
+  const legacyInviteKey = 'forecast-club-invite';
+  const names = ['Alex Morgan', 'Jamie Chen', 'Sam Rivera', 'Taylor Singh', 'Morgan Lee', 'Casey Wilson'];
+  const symbols = { Technology: '✧', Sports: '◈', Business: '↗', Culture: '✦', Community: '◎', Other: '◌' };
+  const moneyFormatter = new Intl.NumberFormat('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const poolFormatter = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 2 });
+  const shortDate = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
+  const fullDate = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium', timeStyle: 'long' });
+  let snapshot;
+  let session = '';
+  let filter = 'all';
+  let query = '';
+  let toastTimer;
+  let demoData;
+  let waiting = 0;
+  let refreshId = 0;
+  let displayedStatuses = '';
+
+  const el = id => document.getElementById(id);
+  const html = value => String(value ?? '').replace(/[&<>"']/g, character =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  const practice = event => event.currency === 'PTS';
+  const amount = (units, event, compact = false) => {
+    const value = (compact || practice(event) ? poolFormatter : moneyFormatter).format(units / 100);
+    return practice(event) ? value + ' points' : event.currency + ' $' + value;
+  };
+  const categoryLabel = event => html(event.category) + (practice(event) ? ' · Practice' : '');
+  const pool = event => event.pools.YES + event.pools.NO;
+  const percent = (event, side) => {
+    if (!pool(event)) return null;
+    const yes = Math.round(100 * event.pools.YES / pool(event));
+    return side === 'YES' ? yes : 100 - yes;
+  };
+  const share = (event, side) => percent(event, side) === null ? '—' : percent(event, side) + '%';
+  const eventLink = event => '#market/' + encodeURIComponent(event.id);
+  const eventFor = id => snapshot?.events.find(event => event.id === id);
+  const initials = name => name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+  const date = (value, full = false) => (full ? fullDate : shortDate).format(new Date(value));
+  const newId = () => window.crypto.randomUUID?.() || Array.from(window.crypto.getRandomValues(new Uint8Array(16)), val => val.toString(16).padStart(2, '0')).join('');
+
+  function storage(store, key, data) {
+    try {
+      if (data === undefined) return window[store].getItem(key);
+      if (data === '') window[store].removeItem(key);
+      else window[store].setItem(key, data);
+    } catch { return null; }
+  }
+
+  function remote(credential, action, input = {}) {
+    if (siteApi) {
+      const payload = pagesSite
+        ? { channel: 'public', action: action === 'state' && !credential ? 'browse' : action, credential, input }
+        : { action, input, ...(action === 'signIn' ? { invite: credential } : {}) };
+      return fetch(siteApi, {
+        method: 'POST',
+        credentials: pagesSite ? 'omit' : 'same-origin',
+        headers: { 'Content-Type': pagesSite ? 'text/plain;charset=UTF-8' : 'application/json' },
+        body: JSON.stringify(payload)
+      }).then(async response => {
+        if (response.status >= 500) throw new Error('Couldn’t connect to the markets. Try again.');
+        const body = await response.json();
+        if (body.error) throw new Error(body.error);
+        return body.result;
+      });
+    }
+    return new Promise((resolve, reject) => {
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).marketRequest(credential, action, input);
+    });
+  }
+
+  async function signIn(code) {
+    const joined = await remote(code, 'signIn');
+    snapshot = joined.snapshot;
+    if (!cookieSite) {
+      session = joined.token;
+      storage('localStorage', sessionKey, session);
+      storage('sessionStorage', sessionKey, session);
+      storage('sessionStorage', legacyInviteKey, '');
+    }
+    render();
+  }
+
+  function clearSession(message) {
+    for (const store of ['localStorage', 'sessionStorage']) {
+      if (session && storage(store, sessionKey) === session) storage(store, sessionKey, '');
+    }
+    storage('sessionStorage', legacyInviteKey, '');
+    session = '';
+    snapshot = undefined;
+    refreshId++;
+    modal.close();
+    if (siteApi) {
+      if (message) announce(message);
+      return start();
+    }
+    renderSignin(message);
+  }
+
+  function sessionExpired(error) {
+    return errorText(error).startsWith('Your sign-in expired.');
+  }
+
+  function seedDemo() {
+    const day = 86400000;
+    const now = Date.now();
+    const today = new Date(now);
+    const june = new Date(today.getFullYear(), 5, 30, 23, 59);
+    if (june.getTime() <= now) june.setFullYear(june.getFullYear() + 1);
+    const monthEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1) - 1);
+    const examples = [
+      ['moon', 'Will a commercial spacecraft land on the Moon by June 30?', 'Technology', (june - now) / day, 'USD', '', [45, 51, 49, 54, 58, 55, 62, 60, 64], 'Resolve Yes if a privately built spacecraft makes a controlled touchdown on the Moon by market close. Use public confirmation from NASA or the mission operator.'],
+      ['toronto', 'Will Toronto win 45 or more regular-season games?', 'Sports', 120, 'CAD', '', [55, 53, 58, 61, 68, 65, 72], 'Use Toronto’s final regular-season win total as published by the NBA.'],
+      ['bitcoin', 'Will Bitcoin finish the month above US$100,000?', 'Business', (monthEnd - now) / day, 'USD', '', [39, 41, 45, 42, 38], 'Use the closing BTC–USD price for the last UTC day of the month. Resolve Yes only if it exceeds US$100,000.'],
+      ['animation', 'Will an animated film lead the weekend box office?', 'Culture', 9, 'USD', '', [48, 49, 52, 55], 'Use the first published domestic weekend box office totals. A film must be classified as animation to count.'],
+      ['club', 'Will the club pick a weekend in January for game night?', 'Community', 36, 'CAD', '', [61, 65, 69, 73, 79], 'Resolve Yes if a January weekend date is posted in the club calendar by market close.'],
+      ['launch', 'Will a crewed flight launch before the club deadline?', 'Technology', -1, 'CAD', '', [29, 35, 38, 33, 31], 'Resolve Yes if a launch provider confirms a crewed orbital flight has lifted off by market close.'],
+      ['trivia', 'Will the club’s trivia team finish in the top three?', 'Community', -6, 'USD', 'YES', [41, 47, 51, 59], 'Use the final standings posted by the trivia host. A tied third place counts.']
+    ];
+    const users = names.map((name, index) => ({ id: 'demo-' + index, name, admin: index === 0 }));
+    const events = examples.map(([id, title, category, days, currency, outcome, odds, rules], index) => {
+      const closesAt = new Date(now + days * day).toISOString();
+      const chartEnd = Math.min(now - 3600000, Date.parse(closesAt) - 3600000);
+      let yes = 0;
+      let no = 0;
+      const bets = odds.flatMap((value, point) => {
+        const at = new Date(chartEnd - (odds.length - point - 1) * day).toISOString();
+        const total = Math.max((point + 1) * (15000 - index * 1250), Math.ceil(100 * yes / value), Math.ceil(100 * no / (100 - value))) + 2000;
+        const yesDelta = Math.round(total * value / 100) - yes;
+        const noDelta = total - yes - no - yesDelta;
+        yes += yesDelta;
+        no += noDelta;
+        const yesUser = index >= 5 ? 0 : (point + 1) % users.length;
+        const noUser = index >= 5 ? 1 + point % (users.length - 1) : (point + 3) % users.length;
+        return [
+          { id: id + '-yes-' + point, userId: users[yesUser].id, side: 'YES', cents: yesDelta, at },
+          { id: id + '-no-' + point, userId: users[noUser].id, side: 'NO', cents: noDelta, at }
+        ].filter(bet => bet.cents > 0);
+      });
+      return { id, title, category, currency, closesAt, rules, outcome, bets, ledger: {} };
+    });
+    return { users, events };
+  }
+
+  async function api(action, input) {
+    if (live) {
+      const activeSession = session;
+      try {
+        const next = await remote(activeSession, action, input);
+        if (activeSession !== session) throw new Error('Your sign-in changed. Try again.');
+        return next;
+      }
+      catch (error) {
+        if (activeSession === session && sessionExpired(error)) clearSession(errorText(error));
+        throw error;
+      }
+    }
+    try {
+      demoData = JSON.parse(storage('localStorage', demoKey)) || demoData;
+    } catch { /* Keep the in-memory demo if saved data is unreadable. */ }
+    if (!demoData) {
+      demoData = seedDemo();
+      storage('localStorage', demoKey, JSON.stringify(demoData));
+    }
+    const user = demoData.users[0];
+    if (action === 'previewResolution') return Market.previewResolution(demoData, user, input);
+    if (action !== 'state') {
+      const change = Market.apply(demoData, user, action, input);
+      if (change) {
+        if (action === 'bet') change.event.bets.push(change.bet);
+        if (action === 'resolve') change.event.outcome = change.outcome;
+        if (action === 'settle') change.event.ledger[change.transfer.id] = change.state;
+        storage('localStorage', demoKey, JSON.stringify(demoData));
+      }
+    }
+    return Market.publicState(demoData, user.id);
+  }
+
+  function announce(message) {
+    clearTimeout(toastTimer);
+    toast.textContent = message;
+    toastTimer = setTimeout(() => { toast.textContent = ''; }, 3600);
+  }
+
+  function errorText(error) {
+    return String(error?.message || 'Something went wrong. Try again.').replace(/^(Exception|Error):\s+/, '');
+  }
+
+  function requestSubmit(form, work) {
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const error = form.querySelector('.form-error');
+      const button = form.querySelector('button[type=submit]');
+      button.disabled = true;
+      error.textContent = '';
+      waiting++;
+      refreshId++;
+      try { await work(new FormData(form)); }
+      catch (failure) { error.textContent = errorText(failure); }
+      finally { button.disabled = false; waiting--; }
+    });
+  }
+
+  function renderSignin(message = '') {
+    el('main-nav').hidden = true;
+    el('header-tools').innerHTML = '<span class="mode"><i class="dot"></i>Private market</span>';
+    el('footer-mode').textContent = 'Google Sheets';
+    app.innerHTML = `<section class="panel signin"><h1>Join the club</h1>
+      <p class="muted">Enter the invite code from your organizer.</p>
+      ${signinForm(message)}</section>`;
+    requestSubmit(el('signin'), fields => signIn(String(fields.get('invite')).trim()));
+  }
+
+  function signinForm(message = '') {
+    return `<form class="form" id="signin"><label>Invite code<input name="invite" class="field" required type="password" autocomplete="off" maxlength="35" autofocus></label>
+      <p class="form-error" role="alert">${html(message)}</p><button class="button primary" type="submit">Join markets</button></form>`;
+  }
+
+  function promptToJoin(event, side) {
+    showModal('Join to place your bet', `<p class="muted dialog-text">Enter your invite code to bet ${side === 'YES' ? 'Yes' : 'No'} on <strong>${html(event.title)}</strong>.</p>${signinForm()}`);
+    requestSubmit(el('signin'), async fields => {
+      await signIn(String(fields.get('invite')).trim());
+      modal.close();
+      const latest = eventFor(event.id);
+      if (latest && Market.status(latest) === 'open') openBet(latest, side);
+      else announce('This market is closed for betting.');
+    });
+  }
+
+  function icon(event) {
+    return `<span class="category-icon ${html(event.category.toLowerCase())}" aria-hidden="true">${symbols[event.category] || '◌'}</span>`;
+  }
+
+  function badge(event) {
+    const state = Market.status(event);
+    const label = { open: '<i class="dot"></i> Open', closed: 'Closed', resolved: 'Resolved' }[state];
+    return `<span class="badge ${state}">${label}</span>`;
+  }
+
+  function closingLabel(event) {
+    return (Market.status(event) === 'open' ? 'Closes ' : 'Closed ') + date(event.closesAt);
+  }
+
+  function outcomeLabel(outcome) {
+    return ({ YES: 'Yes won', NO: 'No won', VOID: 'Voided' })[outcome] || '';
+  }
+
+  function trades(event) {
+    return `<div class="trade">${['YES', 'NO'].map(side => `<button type="button" class="button ${side.toLowerCase()}"
+      data-bet="${html(event.id)}" data-side="${side}"><span>${side === 'YES' ? 'Yes' : 'No'}</span><strong>${share(event, side)}</strong></button>`).join('')}</div>`;
+  }
+
+  function chart(event, extra = '') {
+    const dates = event.history;
+    return `<div class="chart ${extra}"><div class="chart-readout"><span class="chart-value">${share(event, 'YES')}</span><span class="chart-label">Yes share</span></div>
+      <canvas data-chart="${html(event.id)}" role="img" aria-label="${dates.length ? 'History of the Yes share, currently ' + share(event, 'YES') : 'No bets yet'}"></canvas>
+      <div class="chart-dates">${dates.length ? `<span>${date(dates[0].at)}</span><span>${date(dates.at(-1).at)}</span>` : '<span>Starts with the first bet</span>'}</div></div>`;
+  }
+
+  function drawChart(canvas) {
+    const event = eventFor(canvas.dataset.chart);
+    if (!event) return;
+    const ratio = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (!w || !h) return;
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+    const ctx = canvas.getContext('2d');
+    ctx.scale(ratio, ratio);
+    const width = w - 38;
+    const top = 9;
+    const bottom = h - 8;
+    const points = event.history;
+    ctx.font = '11px system-ui';
+    ctx.textBaseline = 'middle';
+    for (const tick of [100, 75, 50, 25, 0]) {
+      const y = bottom - tick * (bottom - top) / 100;
+      ctx.strokeStyle = '#b6d9c52c';
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+      ctx.fillStyle = '#adc4b9';
+      ctx.fillText(tick + '%', width + 7, y);
+    }
+    if (!points.length) return;
+    const first = Date.parse(points[0].at);
+    const duration = Date.parse(points.at(-1).at) - first;
+    const plot = points.map((point, index) => ({
+      x: duration ? (width - 5) * (Date.parse(point.at) - first) / duration : (width - 5) * index / Math.max(1, points.length - 1),
+      y: bottom - point.value * (bottom - top) / 100
+    }));
+    if (plot.length === 1) plot.push({ x: width - 5, y: plot[0].y });
+    const last = plot.at(-1);
+    const fill = ctx.createLinearGradient(0, top, 0, bottom);
+    fill.addColorStop(0, '#8ff2ae55');
+    fill.addColorStop(1, '#8ff2ae03');
+    ctx.setLineDash([]);
+    const line = () => {
+      ctx.beginPath();
+      ctx.moveTo(plot[0].x, plot[0].y);
+      plot.slice(1).forEach(point => ctx.lineTo(point.x, point.y));
+    };
+    line();
+    ctx.lineTo(last.x, bottom);
+    ctx.lineTo(plot[0].x, bottom);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    line();
+    ctx.strokeStyle = '#a4f1bb';
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#bcf8cd';
+    ctx.fill();
+  }
+
+  const redraw = () => app.querySelectorAll('canvas').forEach(drawChart);
+
+  function marketCard(event) {
+    const open = Market.status(event) === 'open';
+    return `<article class="card"><div class="card-top">${icon(event)}<span class="category">${categoryLabel(event)}</span>${badge(event)}</div>
+      <h3><a href="${eventLink(event)}">${html(event.title)}</a></h3>
+      <div class="card-meta"><span>${amount(pool(event), event, true)} pool</span><span>${closingLabel(event)}</span></div>
+      ${open ? trades(event) : `<a class="button card-link" href="${eventLink(event)}">${event.outcome ? outcomeLabel(event.outcome) + (snapshot.user ? ' · View settlement' : ' · View market') : 'View market'}</a>`}</article>`;
+  }
+
+  function featuredEvent() {
+    return snapshot.events.find(event => Market.status(event) === 'open');
+  }
+
+  function renderCards() {
+    const grid = el('market-grid');
+    if (!grid) return;
+    const featured = featuredEvent();
+    const filtered = snapshot.events.filter(event => {
+      if (filter !== 'all' && Market.status(event) !== filter) return false;
+      if (!query.trim()) return true;
+      return (event.title + ' ' + event.category).toLowerCase().includes(query.trim().toLowerCase());
+    });
+    const showFeature = featured && filter === 'all' && !query.trim();
+    el('featured').hidden = !showFeature;
+    const events = showFeature ? filtered.filter(event => event !== featured) : filtered;
+    el('market-count').textContent = filtered.length;
+    grid.innerHTML = events.length ? events.map(marketCard).join('') : showFeature ? '' :
+      `<p class="empty">${snapshot.events.length ? 'No markets match these filters.' : 'No markets yet.'}</p>`;
+    if (showFeature) redraw();
+  }
+
+  function renderMarkets() {
+    const featured = featuredEvent();
+    app.innerHTML = `<div class="intro"><div><h1>Explore markets</h1><p>Browse events and place a Yes or No bet.</p></div></div>
+      <div id="featured">${featured ? `<section class="hero" aria-label="Featured market"><div class="hero-copy">
+        <span class="eyebrow"><i class="dot"></i> Open market</span>
+        <h2><a href="${eventLink(featured)}">${html(featured.title)}</a></h2>
+        <div class="hero-meta"><span>${categoryLabel(featured)}</span><span>${closingLabel(featured)}</span><span>${amount(pool(featured), featured, true)} pool</span></div>
+        ${trades(featured)}</div>${chart(featured)}</section>` : ''}</div>
+      <section class="market-section" aria-labelledby="market-heading"><div class="section-title"><h2 id="market-heading">All markets</h2><span class="count" aria-label="Market count" id="market-count"></span></div>
+        <div class="market-controls"><div class="filters" role="group" aria-label="Filter by market status">
+          ${[['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], ['resolved', 'Resolved']].map(([value, label]) => `<button class="filter" type="button" data-filter="${value}" aria-pressed="${value === filter}">${label}</button>`).join('')}</div>
+          <label class="search"><span class="search-icon" aria-hidden="true"></span><input type="search" id="search" aria-label="Search markets" placeholder="Search markets" value="${html(query)}"></label></div>
+        <div class="grid" id="market-grid"></div></section>`;
+    renderCards();
+    el('search').addEventListener('input', event => { query = event.target.value; renderCards(); });
+  }
+
+  function betList(items, includeMarket = false) {
+    if (!items.length) return '<p class="muted">No bets yet.</p>';
+    return `<ul class="list">${items.map(({ event, bet }) => `<li><div class="list-title">
+      ${includeMarket ? `<a href="${eventLink(event)}"><strong>${html(event.title)}</strong></a>` :
+        `<strong class="pill-${bet.side.toLowerCase()}">${bet.side === 'YES' ? 'Yes' : 'No'}</strong>`}
+      <strong>${amount(bet.cents, event)}</strong></div>
+      <div class="meta">${includeMarket ? (bet.side === 'YES' ? 'Yes · ' : 'No · ') : ''}${date(bet.at, true)}</div></li>`).join('')}</ul>`;
+  }
+
+  function balanceList(items, showMarket = false) {
+    return `<ul class="list">${items.map(({ event, row }) => {
+      const canManage = (snapshot.user.admin || snapshot.user.id === row.to) && row.state !== 'paid';
+      const market = eventFor(event.id) ? `<a href="${eventLink(event)}">${html(event.title)}</a>` : html(event.title);
+      return `<li><div class="list-title"><strong>${html(row.fromName)} owes ${html(row.toName)}</strong>
+        <strong class="balance-amount">${amount(row.cents, event)}</strong></div>
+        ${showMarket ? `<div class="meta">${market}</div>` : ''}
+        <div class="meta">${({ debt: 'Debt recorded', paid: 'Paid' })[row.state] || 'Outstanding'}</div>
+        ${canManage ? `<button class="button" type="button" data-settlement="${html(row.id)}" data-event="${html(event.id)}">Settle balance</button>` : ''}</li>`;
+    }).join('')}</ul>`;
+  }
+
+  function settlementList(event) {
+    if (event.outcome === 'VOID') return '<p class="muted">The organizer voided this market. No balances are owed.</p>';
+    if (!event.pools.YES || !event.pools.NO) return '<p class="muted">Only pools with bets on both sides create balances.</p>';
+    if (!event.settlements.length) return '<p class="muted">You have no balances on this market.</p>';
+    return balanceList(event.settlements.map(row => ({ event, row })));
+  }
+
+  function renderBalances() {
+    const items = [...snapshot.events, ...(snapshot.archivedBalanceEvents || [])]
+      .flatMap(event => event.settlements.map(row => ({ event, row })))
+      .sort((a, b) => Number(a.row.state === 'paid') - Number(b.row.state === 'paid'));
+    const description = snapshot.user.admin ? 'Balances across resolved markets.' : 'See what you owe and who owes you.';
+    app.innerHTML = `<div class="intro"><div><h1>Balance ledger</h1><p>${description}</p></div></div>
+      <section class="panel" aria-label="Settlement balances">${items.length ? balanceList(items, true) :
+        '<p class="muted">No settlement balances yet.</p>'}</section>`;
+  }
+
+  function renderDetail(event) {
+    if (!event) {
+      app.innerHTML = '<a class="breadcrumb" href="#markets">Markets</a><h1>Market unavailable</h1>';
+      return;
+    }
+    const state = Market.status(event);
+    const title = state === 'open' ? 'Place a bet' : state === 'closed' ? 'Betting closed' : outcomeLabel(event.outcome);
+    const user = snapshot.user;
+    const bets = (event.myBets || []).slice().reverse().map(bet => ({ event, bet }));
+    app.innerHTML = `<a class="breadcrumb" href="#markets">Markets</a>
+      <div class="detail-heading"><div class="card-top">${icon(event)}<span class="category">${categoryLabel(event)}</span>${badge(event)}</div>
+        <h1>${html(event.title)}</h1><div class="hero-meta"><span>${state === 'open' ? 'Closes' : 'Closed'} ${date(event.closesAt, true)}</span>
+        <span>${amount(pool(event), event)} pool</span><span>${event.bettorCount} ${event.bettorCount === 1 ? 'bettor' : 'bettors'}</span></div></div>
+      <div class="detail"><div class="stack"><section class="panel"><h2>Pool history</h2>${chart(event, 'detail-chart')}</section>
+        <section class="panel"><h2>Resolution rules</h2><p class="rules muted">${html(event.rules)}</p></section>
+        ${event.outcome && user ? `<section class="panel"><h2>${practice(event) ? 'Practice settlement' : 'Settlement'}</h2>${settlementList(event)}</section>` : ''}</div>
+        <div class="stack"><section class="panel"><h2>${title}</h2>
+          ${state === 'open' ? trades(event) + '<p class="muted">The percentages show how the pool is split. The final payout depends on the pool at closing.</p>' : ''}
+          ${state === 'closed' ? `<p class="muted">The organizer can now confirm the outcome.</p>
+            ${user?.admin ? `<button class="button primary" type="button" data-resolve="${html(event.id)}">Resolve market</button>` : ''}` : ''}
+          ${state === 'resolved' && user ? '<p class="muted">See the settlement balances for this result.</p>' : ''}</section>
+          ${user ? `<section class="panel"><h2>Your bets</h2>${betList(bets)}</section>` : ''}</div></div>`;
+  }
+
+  function renderActivity() {
+    const items = snapshot.events.flatMap(event => event.myBets.map(bet => ({ event, bet })))
+      .sort((a, b) => b.bet.at.localeCompare(a.bet.at));
+    const balances = snapshot.events.filter(event => event.settlements.some(row => row.from === snapshot.user.id || row.to === snapshot.user.id));
+    app.innerHTML = `<div class="intro"><div><h1>My activity</h1><p>Your bets and settlement balances.</p></div></div>
+      <section class="panel"><h2>Your bets</h2>${betList(items, true)}</section>
+      <section class="panel"><h2>Your balances</h2>${balances.length ? `<ul class="list">${balances.map(event => {
+        const own = event.settlements.filter(row => row.from === snapshot.user.id || row.to === snapshot.user.id);
+        return `<li><div class="list-title"><a href="${eventLink(event)}"><strong>${html(event.title)}</strong></a></div>
+          <div class="meta">${own.filter(row => row.state !== 'paid').length} outstanding · ${own.filter(row => row.state === 'paid').length} paid</div></li>`;
+      }).join('')}</ul>` : '<p class="muted">No settlement balances yet.</p>'}</section>`;
+  }
+
+  function render() {
+    if (!snapshot) return;
+    displayedStatuses = marketStatuses();
+    const route = window.location.hash.slice(1);
+    const page = ['activity', 'balances'].includes(route) ? route : 'markets';
+    el('main-nav').hidden = false;
+    document.querySelectorAll('[data-nav]').forEach(link => {
+      if (link.dataset.nav === page) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+    const user = snapshot.user;
+    el('header-tools').innerHTML = user ? `<span class="mode"><i class="dot"></i>${live ? 'Member access' : 'Demo mode'}</span>
+      <button class="avatar" id="profile" type="button" aria-label="Account for ${html(user.name)}">${html(initials(user.name))}</button>` : '';
+    el('footer-mode').textContent = live ? 'Google Sheets' : 'Sample markets · saved in this browser';
+    if (!user && page !== 'markets') {
+      const title = page === 'activity' ? 'My activity' : 'Balance ledger';
+      app.innerHTML = `<section class="panel signin"><h1>${title}</h1>
+        <p class="muted">Enter your invite code to view your ${page === 'activity' ? 'bets' : 'balances'}.</p>${signinForm()}</section>`;
+      requestSubmit(el('signin'), fields => signIn(String(fields.get('invite')).trim()));
+    } else if (page === 'activity') renderActivity();
+    else if (page === 'balances') renderBalances();
+    else if (route.startsWith('market/')) {
+      let id = '';
+      try { id = decodeURIComponent(route.slice(7)); } catch { /* Ignore malformed market links. */ }
+      renderDetail(eventFor(id));
+    } else renderMarkets();
+    redraw();
+  }
+
+  function showModal(title, contents) {
+    modal.innerHTML = `<div class="modal-head"><h2 id="modal-title">${html(title)}</h2>
+      <button class="close" type="button" aria-label="Close dialog">×</button></div>${contents}`;
+    modal.querySelector('.close').addEventListener('click', () => { if (!waiting) modal.close(); });
+    if (!modal.open) modal.showModal();
+  }
+
+  function onSuccess(message, event) {
+    modal.close();
+    if (event && window.location.hash !== eventLink(event)) window.location.hash = eventLink(event);
+    render();
+    announce(message);
+  }
+
+  function openBet(event, side) {
+    if (!event || Market.status(event) !== 'open') return;
+    if (!snapshot.user) return promptToJoin(event, side);
+    const requestId = newId();
+    showModal('Bet ' + (side === 'YES' ? 'Yes' : 'No'), `<p class="muted dialog-text">${html(event.title)}</p>
+      <form class="form" id="bet-form"><label>${practice(event) ? 'Stake in points' : 'Stake in ' + event.currency}<input class="field" name="amount"
+        required type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="15" autofocus></label>
+        <p class="form-note muted">Your stake is recorded now. Balances are calculated after the outcome is confirmed.</p>
+        <p class="form-error" role="alert"></p><button class="button primary" type="submit">Place bet</button></form>`);
+    requestSubmit(el('bet-form'), async values => {
+      const cents = Market.parseStake(values.get('amount'));
+      if (!cents) throw new Error('Enter a positive amount with up to two decimal places.');
+      snapshot = await api('bet', { id: requestId, eventId: event.id, side, cents });
+      onSuccess('Bet recorded.', event);
+    });
+  }
+
+  function openResolve(event, outcome = '') {
+    if (!event || !snapshot.user.admin || Market.status(event) !== 'closed') return;
+    showModal('Resolve market', `<p class="muted dialog-text">${html(event.title)}</p><form class="form" id="resolve-form">
+      <p class="rules">${html(event.rules)}</p>
+      <label>Outcome<select class="field" name="outcome" required><option value="">Choose an outcome</option><option value="YES">Yes wins</option><option value="NO">No wins</option><option value="VOID">Void market</option></select></label>
+      <p class="form-error" role="alert"></p><button class="button primary" type="submit">Preview settlement</button></form>`);
+    const form = el('resolve-form');
+    form.elements.outcome.value = outcome;
+    requestSubmit(form, async values => {
+      const preview = await api('previewResolution', { eventId: event.id, outcome: values.get('outcome') });
+      showResolutionPreview(event, preview);
+    });
+  }
+
+  function showResolutionPreview(event, preview) {
+    const rows = preview.settlements;
+    showModal('Review settlement', `<form class="form" id="confirm-resolution">
+      <p><strong>${outcomeLabel(preview.outcome)}</strong></p>
+      ${rows.length ? `<ul class="list" aria-label="Proposed balances">${rows.map(row => `<li class="list-title">
+        <span>${html(row.fromName)} to ${html(row.toName)}</span><strong>${amount(row.cents, event)}</strong></li>`).join('')}</ul>` :
+        '<p class="muted">This outcome creates no balances.</p>'}
+      <p class="form-note muted">Confirming publishes the result and locks the outcome.</p>
+      <p class="form-error" role="alert"></p><div class="settle-buttons">
+      <button class="button primary" type="submit">Confirm outcome</button><button class="button" id="change-outcome" type="button">Change outcome</button></div></form>`);
+    el('change-outcome').addEventListener('click', () => { if (!waiting) openResolve(event, preview.outcome); });
+    requestSubmit(el('confirm-resolution'), async () => {
+      snapshot = await api('resolve', { eventId: event.id, outcome: preview.outcome });
+      onSuccess('Market resolved.', event);
+    });
+  }
+
+  function openSettlement(event, id) {
+    const row = event?.settlements.find(item => item.id === id);
+    if (!row || row.state === 'paid' || (!snapshot.user.admin && row.to !== snapshot.user.id)) return;
+    const balance = amount(row.cents, event);
+    const venmo = event.currency === 'USD';
+    const service = venmo ? 'Venmo' : 'Interac e-Transfer';
+    // Apps Script's HTML rewriter can interpret slashes in inline URLs as comments.
+    const requestUrl = 'https:' + '/'.repeat(2) + (venmo ? 'venmo.com/' :
+      'www.interac.ca/en/how-to-use/interac-e-transfer/how-to-use-interac-e-transfer-request-money/');
+    const requestAction = venmo ? 'Open Venmo' : 'Interac instructions';
+    showModal(practice(event) ? 'Settle practice balance' : 'Settle balance', `<p class="dialog-text"><strong>${html(row.fromName)}</strong> owes <strong>${html(row.toName)}</strong> ${balance}.</p>
+      <div class="settle-buttons">
+        ${practice(event) ? '' : `<button class="button" type="button" id="show-request">Request via ${service}</button>`}
+        ${row.state !== 'debt' ? '<button class="button" type="button" data-state="debt">Record debt</button>' : ''}
+        <button class="button" type="button" data-state="paid">Mark paid</button>
+      </div>
+      <p class="form-error" id="settlement-error" role="alert"></p><div id="payment-details" class="payment-details" hidden></div>`);
+    const details = el('payment-details');
+    el('show-request')?.addEventListener('click', () => {
+      details.hidden = false;
+      details.innerHTML = `<p class="muted">${live ?
+        (venmo ? 'The payee can enter these details in Venmo’s Pay or Request flow.' :
+          'The payee can enter these details in their bank’s Interac e-Transfer Request Money flow.') :
+        'This is a sample payment request for demo data.'}</p>
+        <label>Request details<textarea class="field" id="request-text" readonly></textarea></label>
+        <div class="settle-buttons"><button class="button" type="button" id="copy-request">Copy details</button>
+        ${live ? `<a class="button" href="${requestUrl}" target="_blank" rel="noopener noreferrer">${requestAction}</a>` : ''}</div>`;
+      el('request-text').value = [row.fromName, balance, 'PolySteven · ' + event.title].join('\n');
+      el('copy-request').addEventListener('click', async () => {
+        const field = el('request-text');
+        field.focus();
+        field.select();
+        try {
+          if (navigator.clipboard) await navigator.clipboard.writeText(field.value);
+          else if (!document.execCommand('copy')) throw new Error('Copy unavailable');
+          el('copy-request').textContent = 'Copied';
+        } catch { el('copy-request').textContent = 'Text selected'; }
+      });
+    });
+    modal.querySelectorAll('[data-state]').forEach(button => button.addEventListener('click', async () => {
+      const choices = [...modal.querySelectorAll('[data-state]')];
+      choices.forEach(item => { item.disabled = true; });
+      const error = el('settlement-error');
+      error.textContent = '';
+      waiting++;
+      refreshId++;
+      try {
+        snapshot = await api('settle', { eventId: event.id, transferId: id, state: button.dataset.state });
+        onSuccess(button.dataset.state === 'debt' ? 'Debt recorded.' : 'Balance marked paid.');
+      } catch (failure) {
+        error.textContent = errorText(failure);
+        choices.forEach(item => { item.disabled = false; });
+      } finally { waiting--; }
+    }));
+  }
+
+  function openProfile() {
+    showModal(snapshot.user.name, `<p class="dialog-text muted">${snapshot.user.admin ? 'Market organizer' : 'Participant'}
+      ${live ? ' · Google Sheets' : ' · Demo account'}</p>${live ? '<button class="button" id="sign-out" type="button">Sign out</button>' : ''}`);
+    el('sign-out')?.addEventListener('click', async () => {
+      const current = session;
+      if (cookieSite) {
+        el('sign-out').disabled = true;
+        try {
+          await remote('', 'signOut');
+          clearSession();
+        } catch (error) {
+          announce(errorText(error));
+          el('sign-out').disabled = false;
+        }
+        return;
+      }
+      clearSession();
+      if (current) remote(current, 'signOut').catch(() => {});
+    });
+  }
+
+  app.addEventListener('click', click => {
+    const button = click.target.closest('button');
+    if (!button) return;
+    const data = button.dataset;
+    if (data.bet) openBet(eventFor(data.bet), data.side);
+    if (data.resolve) openResolve(eventFor(data.resolve));
+    if (data.settlement) {
+      const event = eventFor(data.event) || snapshot.archivedBalanceEvents?.find(item => item.id === data.event);
+      openSettlement(event, data.settlement);
+    }
+    if (data.filter) {
+      filter = data.filter;
+      app.querySelectorAll('[data-filter]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.filter === filter)));
+      renderCards();
+    }
+  });
+  el('header-tools').addEventListener('click', event => {
+    if (event.target.closest('#profile')) openProfile();
+  });
+  modal.addEventListener('click', event => {
+    if (event.target === modal && !waiting) modal.close();
+  });
+  modal.addEventListener('cancel', event => { if (waiting) event.preventDefault(); });
+  window.addEventListener('resize', redraw);
+  window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); app.focus({ preventScroll: true }); });
+  window.addEventListener('storage', event => {
+    if (event.key === sessionKey && session && event.oldValue === session && event.newValue !== session) {
+      clearSession();
+    }
+  });
+
+  async function refresh() {
+    if (!snapshot || !live || waiting || modal.open || document.hidden || document.activeElement === el('search')) return;
+    const id = ++refreshId;
+    try {
+      const next = await api('state');
+      if (id !== refreshId || waiting || modal.open) return;
+      if (document.activeElement === el('search')) return;
+      const changed = JSON.stringify(next) !== JSON.stringify(snapshot);
+      snapshot = next;
+      if (changed) render();
+    } catch { /* The next refresh can retry a connection failure. */ }
+  }
+
+  function marketStatuses() {
+    return snapshot.events.map(event => Market.status(event)).join(',');
+  }
+
+  async function start() {
+    if (!live || siteApi) {
+      if (pagesSite) session = storage('sessionStorage', sessionKey) || storage('localStorage', sessionKey) || '';
+      const activeSession = session;
+      try {
+        const next = await (siteApi ? remote(activeSession, 'state') : api('state'));
+        if (activeSession !== session) return;
+        snapshot = next;
+        render();
+      } catch (error) {
+        if (activeSession !== session) return;
+        if (pagesSite && activeSession && sessionExpired(error)) return clearSession(errorText(error));
+        app.innerHTML = `<section class="panel signin"><h1>Couldn’t load markets</h1>
+          <p class="muted" role="alert">${html(errorText(error))}</p><button class="button primary" id="retry-signin" type="button">Try again</button></section>`;
+        el('retry-signin').addEventListener('click', start);
+      }
+      return;
+    }
+    const legacyInvite = storage('sessionStorage', legacyInviteKey);
+    session = storage('sessionStorage', sessionKey) || storage('localStorage', sessionKey) || '';
+    if (!legacyInvite && !session) return renderSignin();
+    el('main-nav').hidden = true;
+    app.innerHTML = '<p class="loading">Loading markets…</p>';
+    const activeSession = session;
+    try {
+      if (legacyInvite) await signIn(legacyInvite);
+      else {
+        const next = await remote(activeSession, 'state');
+        if (session !== activeSession) return;
+        snapshot = next;
+        render();
+      }
+    } catch (error) {
+      if (session !== activeSession) return;
+      const message = errorText(error);
+      if (sessionExpired(error) || /invite code is invalid|Enter a valid invite code/.test(message)) return clearSession(message);
+      app.innerHTML = `<section class="panel signin"><h1>Couldn’t load markets</h1>
+        <p class="muted" role="alert">${html(message)}</p><button class="button primary" id="retry-signin" type="button">Try again</button></section>`;
+      el('retry-signin').addEventListener('click', start);
+    }
+  }
+  if (live) window.setInterval(refresh, 40000);
+  window.setInterval(() => {
+    if (snapshot && !modal.open && displayedStatuses !== marketStatuses() && document.activeElement !== el('search')) render();
+  }, 5000);
+  start();
+})();

@@ -1,0 +1,97 @@
+# PolySteven
+
+[Open PolySteven](https://jasonliu-json.github.io/polysteven/) to browse markets. Members use invite codes to bet and view their own activity. The organizer manages participants and markets from the private Google Sheet and resolves markets on the site.
+
+## Organizer quick reference
+
+| Task | Where to do it |
+| --- | --- |
+| Create an invite | Google Sheets → **PolySteven → Add participant** |
+| Start a market | Google Sheets → **PolySteven → New market**, then **Publish market draft** |
+| Close betting | Wait for the deadline in **Events**. To close early, update that market’s deadline in column D. |
+| Resolve a market | Live site → closed market → **Resolve market → Preview settlement → Confirm outcome** |
+| Review what people owe | Live site → **Balances** |
+
+## 1. Add participants and send invites
+
+1. Open the private Google Sheet with the account that owns or manages it. Wait for the **PolySteven** menu to appear after opening the sheet.
+2. Choose **PolySteven → Add participant**. Enter a recognizable display name or nickname and click **OK**. The dialog shows the new invite code.
+3. Share the [site link](https://jasonliu-json.github.io/polysteven/) and that participant’s code with them privately. The Sheet’s **Participants** tab stores the nickname in column B and its code in column C. Give each person their own code so bets and balances are attributed to the right account.
+4. Tell participants to open a market and choose **Yes** or **No**. The first bet prompts for their code and returns them to the selected side. They enter the stake and click **Place bet**. **My activity** shows their recorded bets. The browser remembers the session for future visits.
+
+The organizer’s row has **Organizer** set to `TRUE` in column D. Use that row’s code to manage outcomes and see the group’s balances. Keep the spreadsheet and the organizer code private. To revoke a participant’s access, clear their invite code in column C while retaining their participant ID and name for historical bets.
+
+## 2. Start betting on a new market
+
+1. In the Sheet, choose **PolySteven → New market**. The **Market draft** tab opens.
+2. Fill in the values in column B.
+
+   | Cell | What to enter |
+   | --- | --- |
+   | B2 | A question that can be answered Yes or No, between 8 and 110 characters |
+   | B3 | A category from the dropdown |
+   | B4 | **CAD**, **USD**, or **Practice points** |
+   | B5 | A future cutoff such as `2027-01-31 21:00` in the time zone shown in B7. An ISO timestamp such as `2027-02-01T05:00:00Z` also works. |
+   | B6 | The criteria for Yes and No, the evidence to use, and when to void an inconclusive result |
+
+3. Choose **PolySteven → Publish market draft**. When **Market published** appears, refresh the site and open the market. Betting opens as soon as the draft is published.
+4. Check the new row in **Events** and its **Event tab** in column H. The script creates that tab and records one row per bet. Each row includes the bet ID, timestamp, participant ID, side and stake. For example, `725` represents 7.25 practice points or 7.25 units of the market’s currency.
+
+The **Events** index holds up to 10 markets, including closed and resolved markets that are still listed. Practice points let you test the whole flow without a cash stake.
+
+## 3. End betting and confirm an outcome
+
+1. At the scheduled cutoff, the server stops taking bets and the market shows **Betting closed**. To close early, find the exact question in **Events** and set its **Closes at (ISO)** cell in column D to the current time or a past time. Use an ISO timestamp with `Z` or an explicit offset. Reload the site and verify **Betting closed** appears.
+2. On the live site, open **Balances** or **My activity** and enter the organizer’s invite code. Return to **Markets** and open the closed market.
+3. Click **Resolve market**. Select **Yes wins**, **No wins**, or **Void market** according to the published rules.
+4. Click **Preview settlement** and review each payer, payee and amount. Use **Change outcome** if you need to revise the selection.
+5. Click **Confirm outcome**. The site publishes the result and locks the outcome. Verify the winning side on the market page and the **Outcome** value in column G of **Events**.
+
+The app splits the losing pool among winners in proportion to their winning stakes. For participants who bet on both sides, it offsets their stakes before preparing balances. A voided market or a market with bets on only one side produces no balances.
+
+## 4. Review and record balances
+
+Open **Balances** to see who owes whom, the amount, the market and the settlement status. The organizer sees the full ledger. Each participant sees the balances they owe or are owed.
+
+- **Outstanding** is the initial status for an unpaid balance.
+- **Record debt** changes the status to **Debt recorded** so the group can track payment later.
+- **Mark paid** closes the balance after the payee receives payment. The payee or organizer can update the status.
+- **Request via Venmo** (USD) or **Request via Interac e-Transfer** (CAD) prepares the payer, amount and market note. The payee sends the request using the payment provider’s own flow. Practice balances use points and offer the record and paid controls.
+
+## 5. Archive a market and keep the Sheet tidy
+
+1. In **Events**, identify the market by its question and ID in columns B and A. Copy its complete **A:H** row into the next free row of **Events archive**, which uses the same headers.
+2. Verify the archived row matches, including the outcome and event tab name. Clear the market’s original **A:H** cells in **Events**. It drops out of the live market list and frees a slot.
+3. Keep the event’s own tab and its existing name. You can hide an archived event tab from the tab bar and later reopen it from **View → Hidden sheets**. Resolved CAD and USD balances from the archive stay available to the relevant users. The practice event tab retains its bet and settlement records.
+
+The **Events** and **Events archive** rows link to their event tabs by exact name. Keep the **Participants**, **Market draft**, **Events**, **Events archive**, and referenced event tab names intact. If the live market list fails to load after a sheet edit, check that each active row’s column H still names an existing tab. Archive a retired market’s index row before clearing it from **Events**.
+
+## Source and deployment
+
+| Path | Purpose |
+| --- | --- |
+| [`web/`](web/) | Editable HTML, CSS and browser code |
+| [`market.js`](market.js) | Shared market status, bet validation, and settlement calculation |
+| [`apps-script/`](apps-script/) | Google Sheets backend and Apps Script manifest |
+| [`build.py`](build.py) | Frontend bundler |
+| [`docs/`](docs/) | Built site deployed on GitHub Pages from `main` |
+| [`serve.py`](serve.py) | Optional local website using the shared Sheet |
+
+### Build and publish GitHub Pages
+
+1. Run `python3 build.py --pages <Apps-Script-exec-URL>` with the Apps Script web app’s HTTPS `/exec` URL.
+2. Commit the frontend changes and the regenerated `docs/index.html`. Enable GitHub Pages with **Settings → Pages → Deploy from a branch → main → /docs** on a fresh repository.
+3. For backend changes, update the files in the linked Apps Script project, save, and create a **New version** from **Deploy → Manage deployments**. Keep the existing deployment URL so the site continues to use it.
+4. Open the published URL in a fresh browser tab. Verify the markets load as a guest and a bet opens the invite prompt. Use a practice-points market to test a bet and verify its row in the Sheet.
+
+### Set up a new Google Sheet and Apps Script backend
+
+1. Create a private Google Sheet owned by the organizer. Open **Extensions → Apps Script**.
+2. Copy [`Code.gs`](apps-script/Code.gs) into the project’s `Code.gs`. Add a script named `Market` and paste [`market.js`](market.js) into it. Run `python3 build.py` and paste `dist/index.html` into an Apps Script HTML file named `Index`. The Apps Script manifest is in [`apps-script/appsscript.json`](apps-script/appsscript.json).
+3. Save, reload the Sheet, and choose **PolySteven → Set up this spreadsheet**. Authorize the script when Google prompts you. The setup creates the **Events** and **Participants** tabs and the organizer invite.
+4. Set the script property `POLYSTEVEN_PUBLIC_SITE_ENABLED` to `true`. Deploy as a web app that executes as the organizer and is accessible to **Anyone** for public browsing. The application checks invite codes for private actions. Use the resulting `/exec` URL when building the Pages site. [Apps Script web app setup](https://developers.google.com/apps-script/guides/web)
+
+### Run locally
+
+- **Shared Sheet:** run `python3 serve.py` and open [http://127.0.0.1:8205](http://127.0.0.1:8205). The server reads `url` and `key` from the ignored `.polysteven-local.json` file. Use the Apps Script `/exec` URL and a randomly generated 64-character hexadecimal key. Set the script property `POLYSTEVEN_SITE_KEY_HASH` to the key’s URL-safe base64-encoded SHA-256 digest, including padding. Keep the key file private.
+- **Sample data:** run `python3 build.py`, then `python3 -m http.server 8206 --bind 127.0.0.1 --directory dist`. Open [http://127.0.0.1:8206](http://127.0.0.1:8206) for sample markets and settlement flows saved in that browser.
