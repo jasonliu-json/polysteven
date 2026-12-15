@@ -401,10 +401,11 @@ function readEvents_(spreadsheet, index, include = () => true) {
     } catch {
       limits = { minBetCents: null, maxBetCents: null, invalidLimits: true };
     }
+    const visibility = value('showBettors');
     return [{
       id, currency, outcome, bets, ledger, sheet, indexRow: i + 2,
       title: value('title'), category: value('category'), closesAt: asIso_(value('closes')), rules: value('rules'),
-      showBettors: value('showBettors') === true, ...limits
+      showBettors: visibility === undefined || visibility === '' || visibility === true, ...limits
     }];
   });
 }

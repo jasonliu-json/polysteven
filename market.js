@@ -126,19 +126,22 @@ const Market = (() => {
   }
 
   function marketSummary(event, names, organizer = false) {
+    const stakes = new Map();
+    for (const bet of event.bets) {
+      stakes.set(bet.userId, (stakes.get(bet.userId) || 0) + bet.cents);
+    }
     const summary = {
       id: event.id, title: event.title, category: event.category, closesAt: event.closesAt,
       rules: event.rules, currency: event.currency, outcome: event.outcome,
       minBetCents: event.minBetCents ?? null, maxBetCents: event.maxBetCents ?? null,
       pools: totals(event.bets), history: history(event.bets),
-      bettorCount: new Set(event.bets.map(bet => bet.userId)).size
+      bettorCount: stakes.size
     };
-    const showBettors = event.showBettors === true;
+    const showBettors = event.showBettors !== false;
     if (showBettors || organizer) {
-      summary.bettorNames = [...new Set(event.bets.map(bet => bet.userId))]
-        .map(id => names.get(id))
-        .filter(name => typeof name === 'string' && name.trim())
-        .sort((first, second) => first.localeCompare(second));
+      summary.bettors = [...stakes].map(([id, cents]) => ({ name: names.get(id), cents }))
+        .filter(({ name }) => typeof name === 'string' && name.trim())
+        .sort((first, second) => first.name.localeCompare(second.name));
     }
     if (organizer) summary.showBettors = showBettors;
     return summary;
@@ -221,8 +224,8 @@ const Market = (() => {
     }
     if (action === 'setBettorVisibility') {
       if (!event) throw new Error('This market is unavailable.');
-      if (typeof input.showBettors !== 'boolean') throw new Error('Choose whether to show bettor names.');
-      if ((event.showBettors === true) === input.showBettors) return null;
+      if (typeof input.showBettors !== 'boolean') throw new Error('Choose whether to show bettor names and amounts.');
+      if ((event.showBettors !== false) === input.showBettors) return null;
       return { event, showBettors: input.showBettors };
     }
     if (action === 'resolve') {

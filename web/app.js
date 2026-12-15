@@ -425,16 +425,18 @@
   }
 
   function bettorPanel(event, organizer) {
-    const names = event.bettorNames || [];
-    if (!organizer && !names.length) return '';
+    if (!organizer && !event.bettors) return '';
+    const bettors = event.bettors || [];
     const visible = event.showBettors === true;
     return `<section class="panel" aria-labelledby="bettors-heading">
       <h2 id="bettors-heading">Bettors</h2>
-      ${names.length ? `<ul class="list">${names.map(name => `<li>${html(name)}</li>`).join('')}</ul>` :
-        '<p class="muted">No bettor names yet.</p>'}
+      ${bettors.length ? `<p class="muted">Total staked per bettor</p>
+        <ul class="list">${bettors.map(({ name, cents }) => `<li><div class="list-title">
+          <span>${html(name)}</span><strong>${amount(cents, event)}</strong></div></li>`).join('')}</ul>` :
+        '<p class="muted">No bettors yet.</p>'}
       ${organizer ? `<div class="bettor-visibility">
-        <p class="muted">${visible ? 'Display names are visible to visitors.' : 'Display names are visible to the organizer.'}</p>
-        <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names to visitors</button>
+        <p class="muted">${visible ? 'Visitors can see names and amounts.' : 'The public list is hidden.'}</p>
+        <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names and amounts to visitors</button>
       </div>` : ''}
     </section>`;
   }
@@ -688,7 +690,7 @@
       snapshot = await api('setBettorVisibility', { eventId: event.id, showBettors });
       render();
       if (window.location.hash === eventLink(event)) app.querySelector('[data-bettor-visibility]')?.focus();
-      announce(showBettors ? 'Bettor names are visible to visitors.' : 'Bettor names are hidden from visitors.');
+      announce(showBettors ? 'Bettor names and amounts are visible to visitors.' : 'Bettor names and amounts are hidden from visitors.');
     } catch (error) {
       button.disabled = false;
       announce(errorText(error));
