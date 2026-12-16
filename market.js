@@ -145,9 +145,12 @@ const Market = (() => {
   }
 
   function marketSummary(event, names, organizer, now) {
-    const stakes = new Map();
+    const positions = new Map();
     for (const bet of event.bets) {
-      stakes.set(bet.userId, (stakes.get(bet.userId) || 0) + bet.cents);
+      const position = positions.get(bet.userId) || { cents: 0, microshares: BigInt(0) };
+      position.cents += bet.cents;
+      if (bet.entryPriceCents != null) position.microshares += pricedShares(bet);
+      positions.set(bet.userId, position);
     }
     const pools = totals(event.bets);
     const summary = {
@@ -155,12 +158,14 @@ const Market = (() => {
       rules: event.rules, currency: event.currency, outcome: event.outcome,
       minBetCents: event.minBetCents ?? null, maxBetCents: event.maxBetCents ?? null,
       pools, history: history(event.bets),
-      bettorCount: stakes.size
+      bettorCount: positions.size
     };
     if (now >= ENTRY_PRICING_START && status(event, now) === 'open') summary.entryPrices = entryPrices(pools);
     const showBettors = event.showBettors !== false;
     if (showBettors || organizer) {
-      summary.bettors = [...stakes].map(([id, cents]) => ({ name: names.get(id), cents }))
+      summary.bettors = [...positions].map(([id, position]) => ({
+        name: names.get(id), cents: position.cents, microshares: position.microshares.toString()
+      }))
         .filter(({ name }) => typeof name === 'string' && name.trim())
         .sort((first, second) => first.name.localeCompare(second.name));
     }
@@ -252,7 +257,7 @@ const Market = (() => {
     }
     if (action === 'setBettorVisibility') {
       if (!event) throw new Error('This market is unavailable.');
-      if (typeof input.showBettors !== 'boolean') throw new Error('Choose whether to show bettor names and amounts.');
+      if (typeof input.showBettors !== 'boolean') throw new Error('Choose whether to show bettor names, stakes and shares.');
       if ((event.showBettors !== false) === input.showBettors) return null;
       return { event, showBettors: input.showBettors };
     }

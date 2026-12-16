@@ -143,6 +143,12 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .list-title { display: flex; gap: 14px; justify-content: space-between; align-items: baseline; }
 .balance-amount { flex-shrink: 0; white-space: nowrap; }
 .list-title a:hover { color: var(--mint); }
+.bettor-totals { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bettor-totals th, .bettor-totals td { padding: 11px 0 11px 10px; text-align: right; overflow-wrap: anywhere; }
+.bettor-totals th:first-child { padding-left: 0; text-align: left; }
+.bettor-totals thead th { color: var(--muted); font-size: .85rem; font-weight: 500; }
+.bettor-totals tbody tr { border-top: 1px solid var(--line); }
+.bettor-totals tbody th { font-weight: 500; }
 .bettor-visibility { margin-top: 14px; }
 .bettor-visibility .button[aria-pressed="true"] { border-color: var(--mint); }
 .list .meta { color: var(--muted); font-size: .85rem; }

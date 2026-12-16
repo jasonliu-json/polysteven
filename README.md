@@ -46,9 +46,9 @@ The **Events** index holds up to 10 markets, including closed and resolved marke
 
 Open **Events** in Google Sheets and find the market by its question. Enter the amounts in **Minimum bet** (I) and **Maximum bet** (J). Enter numbers in the market’s stake unit, such as `10` for HKD 10. Clear either cell to remove that bound on a published market. The limits apply to each new bet on that market. Everyone can see them on the market page, and the server checks them when a bet is submitted. You can also change them from **Edit bet limits** on an open market while signed in with the organizer invite.
 
-### Choose whether visitors see bettor names and amounts
+### Choose whether visitors see bettor names, stakes and shares
 
-Visitors can see each bettor’s display name and total stake on a market by default. To change this, sign in with the organizer invite, open the market, and click **Show bettor names and amounts to visitors** in **Bettors**. The toggle applies to that market. The organizer can always see the list. Markets previously set to private stay private until the organizer turns visibility on.
+Visitors can see each bettor’s display name, total stake and total shares on a market by default. **Total shares** adds up Yes and No shares purchased at each bet’s entry price. Bets placed before January 1, 2027 Pacific Time count toward the stake and contribute zero shares. To change this, sign in with the organizer invite, open the market, and click **Show bettor names, stakes and shares to visitors** in **Bettors**. The toggle applies to that market. The organizer can always see the list. Markets previously set to private stay private until the organizer turns visibility on.
 
 ### Share pricing from January 1, 2027
 

@@ -16,7 +16,6 @@
   const symbols = { Technology: '✧', Sports: '◈', Business: '↗', Culture: '✦', Community: '◎', Other: '◌' };
   const moneyFormatter = new Intl.NumberFormat('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const poolFormatter = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 2 });
-  const shareFormatter = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 6 });
   const shortDate = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
   const fullDate = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium', timeStyle: 'long' });
   let snapshot;
@@ -45,7 +44,14 @@
     return side === 'YES' ? yes : 100 - yes;
   };
   const share = (event, side) => percent(event, side) === null ? '—' : percent(event, side) + '%';
-  const shareQuantity = bet => shareFormatter.format(Number(Market.pricedShares(bet)) / 1000000);
+  function formatShares(microshares) {
+    const digits = String(microshares).padStart(7, '0');
+    const whole = poolFormatter.format(Number(digits.slice(0, -6)));
+    const fraction = digits.slice(-6).replace(/0+$/, '');
+    return fraction ? whole + '.' + fraction : whole;
+  }
+
+  const shareQuantity = bet => formatShares(Market.pricedShares(bet));
   const eventLink = event => '#market/' + encodeURIComponent(event.id);
   const eventFor = id => snapshot?.events.find(event => event.id === id);
   const initials = name => name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
@@ -436,13 +442,16 @@
     const visible = event.showBettors === true;
     return `<section class="panel" aria-labelledby="bettors-heading">
       <h2 id="bettors-heading">Bettors</h2>
-      ${bettors.length ? `<p class="muted">Total staked per bettor</p>
-        <ul class="list">${bettors.map(({ name, cents }) => `<li><div class="list-title">
-          <span>${html(name)}</span><strong>${amount(cents, event)}</strong></div></li>`).join('')}</ul>` :
+      ${bettors.length ? `<table class="bettor-totals" aria-labelledby="bettors-heading">
+        <thead><tr><th scope="col">Name</th><th scope="col">Total stake</th><th scope="col">Total shares</th></tr></thead>
+        <tbody>${bettors.map(({ name, cents, microshares }) => `<tr>
+          <th scope="row">${html(name)}</th><td>${amount(cents, event)}</td>
+          <td>${microshares == null ? '—' : html(formatShares(microshares))}</td>
+        </tr>`).join('')}</tbody></table>` :
         '<p class="muted">No bettors yet.</p>'}
       ${organizer ? `<div class="bettor-visibility">
-        <p class="muted">${visible ? 'Visitors can see names and amounts.' : 'The public list is hidden.'}</p>
-        <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names and amounts to visitors</button>
+        <p class="muted">${visible ? 'Visitors can see names, stakes and shares.' : 'The public list is hidden.'}</p>
+        <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names, stakes and shares to visitors</button>
       </div>` : ''}
     </section>`;
   }
@@ -723,7 +732,7 @@
       snapshot = await api('setBettorVisibility', { eventId: event.id, showBettors });
       render();
       if (window.location.hash === eventLink(event)) app.querySelector('[data-bettor-visibility]')?.focus();
-      announce(showBettors ? 'Bettor names and amounts are visible to visitors.' : 'Bettor names and amounts are hidden from visitors.');
+      announce(showBettors ? 'Bettor names, stakes and shares are public.' : 'The public bettor list is hidden.');
     } catch (error) {
       button.disabled = false;
       announce(errorText(error));
