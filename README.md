@@ -50,6 +50,12 @@ Open **Events** in Google Sheets and find the market by its question. Enter the 
 
 Visitors can see each bettor’s display name and total stake on a market by default. To change this, sign in with the organizer invite, open the market, and click **Show bettor names and amounts to visitors** in **Bettors**. The toggle applies to that market. The organizer can always see the list. Markets previously set to private stay private until the organizer turns visibility on.
 
+### Share pricing from January 1, 2027
+
+Starting at midnight Pacific Time on January 1, 2027, new bets buy shares. The bet form shows the price and share count before you submit. A stake of HKD 100 at HKD 0.40 per share buys 250 shares. The server locks the price when it records the bet. If the quote changes before submission, the form asks you to review it again.
+
+Each side starts with a virtual stake of 100 in the market’s stake unit. The app uses those amounts and the market’s recorded Yes and No stakes to quote prices from 0.01 to 0.99 per share. The virtual stakes affect quotes only. The app records the entry price in the event tab and shows it in **My activity**.
+
 ## 3. End betting and confirm an outcome
 
 1. At the scheduled cutoff, the server stops taking bets and the market shows **Betting closed**. To close early, find the exact question in **Events** and set its **Closes at (ISO)** cell in column D to the current time or a past time. Use an ISO timestamp with `Z` or an explicit offset. Reload the site and verify **Betting closed** appears.
@@ -58,7 +64,7 @@ Visitors can see each bettor’s display name and total stake on a market by def
 4. Click **Preview settlement** and review each payer, payee and amount. Use **Change outcome** if you need to revise the selection.
 5. Click **Confirm outcome**. The site publishes the result and locks the outcome. Verify the winning side on the market page and the **Outcome** value in column F of **Events**.
 
-The app splits the losing pool among winners in proportion to their winning stakes. For participants who bet on both sides, it offsets their stakes before preparing balances. A voided market or a market with bets on only one side produces no balances.
+The app settles pre-cutover stakes in the original pool and share-priced stakes in a separate pool. Winning bets in the original pool split losing stakes by amount staked. Winning bets in the new pool split losing stakes by the number of shares bought. For example, if you hold one quarter of the winning shares, your profit is one quarter of the losing stakes in that pool. The app offsets each person’s wins and losses before preparing balances. Voided markets and pools with stakes on only one side produce no balances.
 
 ## 4. Review and record balances
 

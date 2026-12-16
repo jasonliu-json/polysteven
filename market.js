@@ -1,6 +1,9 @@
 const Market = (() => {
   const LIMIT = 10;
   const MAX_POOL = 99999999999999;
+  const ENTRY_PRICING_START = Date.parse('2027-01-01T00:00:00-08:00');
+  const ENTRY_PRICE_CHANGED = 'The entry price changed. Review the latest quote.';
+  const OPENING_STAKE_CENTS = 10000;
   const SIDES = ['YES', 'NO'];
   const CATEGORIES = ['Technology', 'Sports', 'Culture', 'Business', 'Community', 'Other'];
 
@@ -55,6 +58,17 @@ const Market = (() => {
     return pools;
   }
 
+  function entryPrices(pools) {
+    const yes = Math.round(100 * (pools.YES + OPENING_STAKE_CENTS) /
+      (pools.YES + pools.NO + 2 * OPENING_STAKE_CENTS));
+    const yesPrice = Math.min(99, Math.max(1, yes));
+    return { YES: yesPrice, NO: 100 - yesPrice };
+  }
+
+  function pricedShares(bet) {
+    return BigInt(bet.cents) * BigInt(1000000) / BigInt(bet.entryPriceCents);
+  }
+
   function history(bets) {
     const pools = { YES: 0, NO: 0 };
     const ordered = bets.slice().sort((a, b) => a.at.localeCompare(b.at));
@@ -71,31 +85,36 @@ const Market = (() => {
     return Array.from({ length: size }, (_, i) => points[Math.round(i * (points.length - 1) / (size - 1))]);
   }
 
-  function settlements(event) {
-    if (!SIDES.includes(event.outcome)) return [];
-    const winningStakes = Object.create(null);
-    const net = Object.create(null);
+  function allocatePool(bets, outcome, net, weight) {
+    const winners = new Map();
+    const zero = BigInt(0);
+    let totalWeight = zero;
     let losingPool = 0;
-    let winningPool = 0;
-    for (const bet of event.bets) {
-      if (bet.side === event.outcome) {
-        winningPool += bet.cents;
-        winningStakes[bet.userId] = (winningStakes[bet.userId] || 0) + bet.cents;
-      } else {
-        losingPool += bet.cents;
-        net[bet.userId] = (net[bet.userId] || 0) - bet.cents;
-      }
+    for (const bet of bets) {
+      if (bet.side !== outcome) { losingPool += bet.cents; continue; }
+      const shareWeight = weight(bet);
+      totalWeight += shareWeight;
+      winners.set(bet.userId, (winners.get(bet.userId) || zero) + shareWeight);
     }
-    if (!winningPool || !losingPool) return [];
+    if (!totalWeight || !losingPool) return;
 
     // Allocate every cent, then offset each user's positions on both sides.
-    const shares = Object.keys(winningStakes).map(id => {
-      const product = BigInt(winningStakes[id]) * BigInt(losingPool);
-      const pool = BigInt(winningPool);
-      return { id, cents: Number(product / pool), remainder: Number(product % pool) };
-    }).sort((a, b) => b.remainder - a.remainder || a.id.localeCompare(b.id));
+    const shares = [...winners].map(([id, shares]) => {
+      const product = shares * BigInt(losingPool);
+      return { id, cents: Number(product / totalWeight), remainder: product % totalWeight };
+    }).sort((a, b) => a.remainder === b.remainder ? a.id.localeCompare(b.id) : (a.remainder > b.remainder ? -1 : 1));
     const remaining = losingPool - shares.reduce((sum, share) => sum + share.cents, 0);
     shares.forEach(({ id, cents }, i) => { net[id] = (net[id] || 0) + cents + Number(i < remaining); });
+    for (const bet of bets) {
+      if (bet.side !== outcome) net[bet.userId] = (net[bet.userId] || 0) - bet.cents;
+    }
+  }
+
+  function settlements(event) {
+    if (!SIDES.includes(event.outcome)) return [];
+    const net = Object.create(null);
+    allocatePool(event.bets.filter(bet => bet.entryPriceCents == null), event.outcome, net, bet => BigInt(bet.cents));
+    allocatePool(event.bets.filter(bet => bet.entryPriceCents != null), event.outcome, net, pricedShares);
 
     const ids = Object.keys(net).sort();
     const debtors = ids.filter(id => net[id] < 0);
@@ -125,18 +144,20 @@ const Market = (() => {
       }));
   }
 
-  function marketSummary(event, names, organizer = false) {
+  function marketSummary(event, names, organizer, now) {
     const stakes = new Map();
     for (const bet of event.bets) {
       stakes.set(bet.userId, (stakes.get(bet.userId) || 0) + bet.cents);
     }
+    const pools = totals(event.bets);
     const summary = {
       id: event.id, title: event.title, category: event.category, closesAt: event.closesAt,
       rules: event.rules, currency: event.currency, outcome: event.outcome,
       minBetCents: event.minBetCents ?? null, maxBetCents: event.maxBetCents ?? null,
-      pools: totals(event.bets), history: history(event.bets),
+      pools, history: history(event.bets),
       bettorCount: stakes.size
     };
+    if (now >= ENTRY_PRICING_START && status(event, now) === 'open') summary.entryPrices = entryPrices(pools);
     const showBettors = event.showBettors !== false;
     if (showBettors || organizer) {
       summary.bettors = [...stakes].map(([id, cents]) => ({ name: names.get(id), cents }))
@@ -147,12 +168,12 @@ const Market = (() => {
     return summary;
   }
 
-  function browse(events, users = []) {
+  function browse(events, users = [], now = Date.now()) {
     const names = new Map(users.map(person => [person.id, person.name]));
-    return { user: null, events: events.map(event => marketSummary(event, names)) };
+    return { user: null, events: events.map(event => marketSummary(event, names, false, now)) };
   }
 
-  function publicState(data, userId) {
+  function publicState(data, userId, now = Date.now()) {
     const user = data.users.find(person => person.id === userId);
     if (!user) throw new Error('Your invite code is invalid.');
     const names = new Map(data.users.map(person => [person.id, person.name]));
@@ -163,8 +184,10 @@ const Market = (() => {
         return balances.length ? [{ id: event.id, title: event.title, currency: event.currency, settlements: balances }] : [];
       }),
       events: data.events.map(event => ({
-        ...marketSummary(event, names, user.admin),
-        myBets: event.bets.filter(bet => bet.userId === user.id).map(({ id, side, cents, at }) => ({ id, side, cents, at })),
+        ...marketSummary(event, names, user.admin, now),
+        myBets: event.bets.filter(bet => bet.userId === user.id).map(({ id, side, cents, at, entryPriceCents }) => ({
+          id, side, cents, at, entryPriceCents
+        })),
         settlements: settlementRows(event, user, names)
       }))
     };
@@ -191,11 +214,16 @@ const Market = (() => {
       if (!event) throw new Error('This market is unavailable.');
       const bet = { id: input.id, side: input.side, cents: input.cents, userId: person.id, at: new Date(now).toISOString() };
       const previous = event.bets.find(item => item.id === bet.id);
+      const requestedPrice = input.entryPriceCents ?? null;
       if (previous) {
-        if (previous.userId === bet.userId && previous.side === bet.side && previous.cents === bet.cents) return null;
+        if (previous.userId === bet.userId && previous.side === bet.side && previous.cents === bet.cents &&
+            (previous.entryPriceCents ?? null) === requestedPrice) return null;
         throw new Error('This bet reference has already been used.');
       }
       checkBet(event, bet, now);
+      const price = now >= ENTRY_PRICING_START ? entryPrices(totals(event.bets))[bet.side] : null;
+      if (requestedPrice !== price) throw new Error(ENTRY_PRICE_CHANGED);
+      if (price !== null) bet.entryPriceCents = price;
       return { event, bet };
     }
     if (action === 'settle') {
@@ -246,5 +274,6 @@ const Market = (() => {
     return { outcome: event.outcome, settlements: settlementRows(event, person, names) };
   }
 
-  return { LIMIT, CATEGORIES, status, parseStake, betLimitsFromUnits, eventFields, apply, previewResolution, publicState, browse };
+  return { LIMIT, CATEGORIES, ENTRY_PRICING_START, ENTRY_PRICE_CHANGED, status, parseStake, betLimitsFromUnits,
+    eventFields, apply, previewResolution, publicState, browse, pricedShares };
 })();

@@ -17,6 +17,7 @@ const EVENT_SETTINGS = ['showBettors', 'min', 'max'];
 const HKD_BET_DEFAULTS = [10, 200];
 const DRAFT_BET_LIMIT_HEADINGS = ['Minimum per bet', 'Maximum per bet'];
 const USER_COLUMNS = ['ID', 'Name', 'Invite code', 'Organizer'];
+const ENTRY_PRICE_HEADING = 'Entry price (cents per share)';
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
@@ -389,10 +390,18 @@ function readEvents_(spreadsheet, index, include = () => true) {
     const outcome = value('outcome');
     if (!id || !include({ id, currency, outcome })) return [];
     const sheet = spreadsheet.getSheetByName(value('tab'));
+    const priceColumn = entryPriceColumn_(sheet);
     const bets = [];
     const ledger = Object.create(null);
-    for (const [betId, at, userId, side, cents, , settlementId, state] of rows_(sheet, 9)) {
-      if (betId) bets.push({ id: betId, at: asIso_(at), userId, side, cents });
+    for (const row of rows_(sheet, Math.max(9, priceColumn))) {
+      const [betId, at, userId, side, cents, , settlementId, state] = row;
+      if (betId) {
+        const price = row[priceColumn - 1];
+        if (price != null && price !== '' && (!Number.isInteger(price) || price < 1 || price > 99)) {
+          throw new Error('Invalid share entry price in ' + sheet.getName() + '.');
+        }
+        bets.push({ id: betId, at: asIso_(at), userId, side, cents, entryPriceCents: price || undefined });
+      }
       if (settlementId) ledger[settlementId] = state;
     }
     let limits;
@@ -408,6 +417,14 @@ function readEvents_(spreadsheet, index, include = () => true) {
       showBettors: visibility === undefined || visibility === '' || visibility === true, ...limits
     }];
   });
+}
+
+function entryPriceColumn_(sheet) {
+  const width = sheet.getLastColumn();
+  if (width < 11) return 0;
+  const [headings] = sheet.getRange(1, 11, 1, width - 10).getValues();
+  const offset = headings.indexOf(ENTRY_PRICE_HEADING);
+  return offset < 0 ? 0 : 11 + offset;
 }
 
 function asIso_(value) {
@@ -445,7 +462,20 @@ function writeChange_(index, person, action, change) {
   const { event } = change;
   if (action === 'bet') {
     const bet = change.bet;
-    event.sheet.appendRow([bet.id, bet.at, bet.userId, bet.side, bet.cents]);
+    const row = [bet.id, bet.at, bet.userId, bet.side, bet.cents];
+    if (bet.entryPriceCents != null) {
+      const sheet = event.sheet;
+      let column = entryPriceColumn_(sheet);
+      if (!column) {
+        column = Math.max(11, sheet.getLastColumn() + 1);
+        const width = sheet.getMaxColumns();
+        if (width < column) sheet.insertColumnsAfter(width, column - width);
+        sheet.getRange(1, column).setValue(ENTRY_PRICE_HEADING).setFontWeight('bold');
+      }
+      while (row.length < column - 1) row.push('');
+      row.push(bet.entryPriceCents);
+    }
+    event.sheet.appendRow(row);
     event.bets.push(bet);
   } else if (action === 'resolve') {
     index.getRange(event.indexRow, eventIndexLayout_(index).columns.outcome).setValue(change.outcome);
