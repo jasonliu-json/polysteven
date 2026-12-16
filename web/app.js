@@ -11,6 +11,7 @@
   const demoKey = 'forecast-club-demo-v1';
   const sessionKey = pagesSite ? 'polysteven-pages-session' : 'forecast-club-session';
   const legacyInviteKey = 'forecast-club-invite';
+  const featuredMarketId = '56fe9a9a-25ab-4348-af22-08301666ebe9';
   const names = ['Alex Morgan', 'Jamie Chen', 'Sam Rivera', 'Taylor Singh', 'Morgan Lee', 'Casey Wilson'];
   const symbols = { Technology: '✧', Sports: '◈', Business: '↗', Culture: '✦', Community: '◎', Other: '◌' };
   const moneyFormatter = new Intl.NumberFormat('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -348,7 +349,8 @@
   }
 
   function featuredEvent() {
-    return snapshot.events.find(event => Market.status(event) === 'open');
+    const openEvents = snapshot.events.filter(event => Market.status(event) === 'open');
+    return openEvents.find(event => event.id === featuredMarketId) || openEvents[0];
   }
 
   function renderCards() {
