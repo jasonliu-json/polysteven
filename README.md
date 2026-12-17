@@ -38,7 +38,7 @@ The organizer’s row has **Organizer** set to `TRUE` in column D. Use that row�
    | B10 | Maximum amount per bet. Blank uses HKD 200 on an HKD market. |
 
 3. Choose **PolySteven → Publish market draft**. When **Market published** appears, refresh the site and open the market. Betting opens as soon as the draft is published.
-4. Check the new row in **Events**. Column G lists the **Event tab**, and **Resolution rules** is the last column. The script creates the event tab and records one row per bet. Each row includes the bet ID, timestamp, participant ID, side and stake. For example, `725` represents 7.25 practice points or 7.25 units of the market’s currency.
+4. Check the new row in **Events**. Column G lists the **Event tab**, and **Resolution rules** is the last column. The script creates the event tab and records one row for each addition or removal. Each row includes the bet ID, timestamp, participant ID, side and stake. For example, `725` represents 7.25 practice points or 7.25 units of the market’s currency.
 
 The **Events** index holds up to 10 markets, including closed and resolved markets that are still listed. Practice points let you test the whole flow without a cash stake.
 
@@ -52,9 +52,19 @@ Visitors can see each bettor’s display name, total stake and total shares on a
 
 ### Share pricing from January 1, 2027
 
-Starting at midnight Pacific Time on January 1, 2027, new bets buy shares. The bet form shows the price and share count before you submit. A stake of HKD 100 at HKD 0.40 per share buys 250 shares. The server locks the price when it records the bet. If the quote changes before submission, the form asks you to review it again.
+Starting at midnight Pacific Time on January 1, 2027, new bets buy shares. The bet form shows the price and share count before you submit. A stake of HKD 10 at HKD 0.40 per share buys 25 shares. The server locks the price when it records the bet. If the quote changes before submission, the form asks you to review it again.
 
 Each side starts with a virtual stake of 100 in the market’s stake unit. The app uses those amounts and the market’s recorded Yes and No stakes to quote prices from 0.01 to 0.99 per share. The virtual stakes affect quotes only. The app records the entry price in the event tab and shows it in **My activity**.
+
+The featured girlfriend market has **100 shares total** across Yes and No from January 1, 2027 Pacific Time. The available quantity falls as people buy shares and rises when they remove bets. The bet form shows the maximum stake the current supply can cover at the quoted price. A side becomes unavailable when the remaining shares cost less than the minimum bet. Earlier stakes stay in the original pool.
+
+### Remove a bet and review the event log
+
+While a market is open, members can remove their own whole bet under **Your bets** on the market page or **My activity**. Choose **Remove bet**, check the stake and shares, then **Confirm removal**. This reverses the original stake and releases all shares bought with that bet. A removed bet contributes to the history only. Other bettors keep their entry prices.
+
+The **Event log** at the bottom of the homepage combines activity across listed markets. Each market also has its own log. Anyone can read these logs. When the organizer hides the bettor list, visitors see the time and action only. The organizer can still see the details.
+
+The private **Event log** tab combines the listed markets and shows changes in the market’s stake unit. Each event tab keeps the original row and appends a removal with the same bet ID, a new timestamp and negative changes. **Bet action** identifies additions and removals. **Share change** is in shares, and the stake and entry price are in hundredths of the market’s stake unit. Use the website to remove bets so both actions stay in the log.
 
 ## 3. End betting and confirm an outcome
 

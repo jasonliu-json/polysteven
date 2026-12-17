@@ -124,6 +124,15 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .no { background: var(--rose-dark); color: var(--rose); border-color: #553b45; }
 .no:hover { background: #4a3640; border-color: #906774; }
 .trade strong { font-variant-numeric: tabular-nums; }
+.trade button:disabled { cursor: default; opacity: .65; }
+.supply { margin-top: 11px; color: var(--mint); font-size: .91rem; }
+.event-log { margin-top: 24px; }
+.event-log ol { max-height: 32rem; overflow: auto; }
+.event-log li { display: flex; gap: 18px; align-items: center; padding-right: 6px; }
+.log-description { flex: 1; overflow-wrap: anywhere; }
+.log-description a { font-size: .87rem; color: var(--muted); text-decoration: underline; }
+.log-change { text-align: right; font-variant-numeric: tabular-nums; }
+.event-log time { width: 15rem; text-align: right; }
 .card-link { display: block; text-align: center; margin-top: auto; }
 .footer { display: flex; justify-content: space-between; gap: 12px; padding: 16px 0 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; }
 .footer span:first-child { color: #c4d1cc; font-weight: 700; }
@@ -197,6 +206,9 @@ textarea.field { resize: vertical; min-height: 85px; }
   .chart { padding-inline: 18px; }
 }
 @media (max-width: 640px) {
+  .event-log li { flex-wrap: wrap; gap: 4px 10px; align-items: start; }
+  .log-change { max-width: 50%; overflow-wrap: anywhere; }
+  .event-log time { width: 100%; text-align: left; }
   .shell { width: calc(100% - 30px); }
   .header-inner { min-height: 0; display: grid; grid-template-columns: 1fr auto; gap: 0 8px; }
   .brand, .header-tools { margin: 12px 0; }
@@ -243,6 +255,10 @@ textarea.field { resize: vertical; min-height: 85px; }
   <script>
 const Market = (() => {
   const LIMIT = 10;
+  const FEATURED_ID = '56fe9a9a-25ab-4348-af22-08301666ebe9';
+  const FEATURED_SHARES = 100;
+  const SHARE_SCALE = 1000000;
+  const SUPPLY_CHANGED = 'There are too few shares left. Review the available amount.';
   const MAX_POOL = 99999999999999;
   const ENTRY_PRICING_START = Date.parse('2027-01-01T00:00:00-08:00');
   const ENTRY_PRICE_CHANGED = 'The entry price changed. Review the latest quote.';
@@ -309,16 +325,64 @@ const Market = (() => {
   }
 
   function pricedShares(bet) {
-    return BigInt(bet.cents) * BigInt(1000000) / BigInt(bet.entryPriceCents);
+    return BigInt(bet.cents) * BigInt(SHARE_SCALE) / BigInt(bet.entryPriceCents);
   }
 
-  function history(bets) {
+  function availableShares(event) {
+    let remaining = BigInt(FEATURED_SHARES * SHARE_SCALE);
+    for (const bet of event.bets) {
+      if (bet.entryPriceCents != null) remaining -= pricedShares(bet);
+    }
+    return remaining;
+  }
+
+  function maxStakeForShares(microshares, price) {
+    return Number(BigInt(microshares) * BigInt(price) / BigInt(SHARE_SCALE));
+  }
+
+  function eventLog(event, names, showDetails) {
+    const entries = [];
+    function record(bet, at, action) {
+      const entry = { at, action };
+      if (showDetails) {
+        entry.name = names.get(bet.userId) || 'Former member';
+        entry.side = bet.side;
+        entry.cents = bet.cents;
+        if (bet.entryPriceCents != null) {
+          entry.entryPriceCents = bet.entryPriceCents;
+          entry.microshares = pricedShares(bet).toString();
+        }
+      }
+      entries.push(entry);
+    }
+    for (const bet of [...event.bets, ...(event.removedBets || [])]) {
+      record(bet, bet.at, 'Added');
+      if (bet.removedAt) record(bet, bet.removedAt, 'Removed');
+    }
+    return entries.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  function recordBetChange(event, bet) {
+    if (!bet.removedAt) {
+      event.bets.push(bet);
+      return;
+    }
+    event.bets = event.bets.filter(item => item.id !== bet.id);
+    if (!event.removedBets) event.removedBets = [];
+    event.removedBets.push(bet);
+  }
+
+  function history(bets, removedBets = []) {
     const pools = { YES: 0, NO: 0 };
-    const ordered = bets.slice().sort((a, b) => a.at.localeCompare(b.at));
+    const ordered = bets.slice();
+    for (const bet of removedBets) {
+      ordered.push(bet, { at: bet.removedAt, side: bet.side, cents: -bet.cents });
+    }
+    ordered.sort((a, b) => a.at.localeCompare(b.at));
     const points = [];
     ordered.forEach((bet, index) => {
       pools[bet.side] += bet.cents;
-      if (ordered[index + 1]?.at !== bet.at) {
+      if (pools.YES + pools.NO > 0 && ordered[index + 1]?.at !== bet.at) {
         points.push({ at: bet.at, value: 100 * pools.YES / (pools.YES + pools.NO) });
       }
     });
@@ -400,11 +464,15 @@ const Market = (() => {
       id: event.id, title: event.title, category: event.category, closesAt: event.closesAt,
       rules: event.rules, currency: event.currency, outcome: event.outcome,
       minBetCents: event.minBetCents ?? null, maxBetCents: event.maxBetCents ?? null,
-      pools, history: history(event.bets),
+      pools, history: history(event.bets, event.removedBets),
       bettorCount: positions.size
     };
     if (now >= ENTRY_PRICING_START && status(event, now) === 'open') summary.entryPrices = entryPrices(pools);
+    if (event.id === FEATURED_ID && now >= ENTRY_PRICING_START) {
+      summary.availableMicroshares = availableShares(event).toString();
+    }
     const showBettors = event.showBettors !== false;
+    summary.log = eventLog(event, names, showBettors || organizer);
     if (showBettors || organizer) {
       summary.bettors = [...positions].map(([id, position]) => ({
         name: names.get(id), cents: position.cents, microshares: position.microshares.toString()
@@ -461,7 +529,8 @@ const Market = (() => {
     if (action === 'bet') {
       if (!event) throw new Error('This market is unavailable.');
       const bet = { id: input.id, side: input.side, cents: input.cents, userId: person.id, at: new Date(now).toISOString() };
-      const previous = event.bets.find(item => item.id === bet.id);
+      const previous = event.bets.find(item => item.id === bet.id) ||
+        event.removedBets?.find(item => item.id === bet.id);
       const requestedPrice = input.entryPriceCents ?? null;
       if (previous) {
         if (previous.userId === bet.userId && previous.side === bet.side && previous.cents === bet.cents &&
@@ -471,8 +540,22 @@ const Market = (() => {
       checkBet(event, bet, now);
       const price = now >= ENTRY_PRICING_START ? entryPrices(totals(event.bets))[bet.side] : null;
       if (requestedPrice !== price) throw new Error(ENTRY_PRICE_CHANGED);
-      if (price !== null) bet.entryPriceCents = price;
+      if (price !== null) {
+        bet.entryPriceCents = price;
+        if (event.id === FEATURED_ID && pricedShares(bet) > availableShares(event)) {
+          throw new Error(SUPPLY_CHANGED);
+        }
+      }
       return { event, bet };
+    }
+    if (action === 'removeBet') {
+      if (!event) throw new Error('This market is unavailable.');
+      const owned = bet => bet.id === input.id && bet.userId === person.id;
+      if (event.removedBets?.some(owned)) return null;
+      const bet = event.bets.find(owned);
+      if (!bet) throw new Error('You can only remove your own bets.');
+      if (status(event, now) !== 'open') throw new Error('Betting is closed for this market.');
+      return { event, bet: { ...bet, removedAt: new Date(now).toISOString() } };
     }
     if (action === 'settle') {
       const balanceEvent = event || data.archivedEvents?.find(item => item.id === input.eventId);
@@ -522,7 +605,8 @@ const Market = (() => {
     return { outcome: event.outcome, settlements: settlementRows(event, person, names) };
   }
 
-  return { LIMIT, CATEGORIES, ENTRY_PRICING_START, ENTRY_PRICE_CHANGED, status, parseStake, betLimitsFromUnits,
+  return { FEATURED_ID, FEATURED_SHARES, SUPPLY_CHANGED, maxStakeForShares, recordBetChange,
+    LIMIT, CATEGORIES, ENTRY_PRICING_START, ENTRY_PRICE_CHANGED, status, parseStake, betLimitsFromUnits,
     eventFields, apply, previewResolution, publicState, browse, pricedShares };
 })();
   </script>
@@ -540,7 +624,7 @@ const Market = (() => {
   const demoKey = 'forecast-club-demo-v1';
   const sessionKey = pagesSite ? 'polysteven-pages-session' : 'forecast-club-session';
   const legacyInviteKey = 'forecast-club-invite';
-  const featuredMarketId = '56fe9a9a-25ab-4348-af22-08301666ebe9';
+  const featuredMarketId = Market.FEATURED_ID;
   const names = ['Alex Morgan', 'Jamie Chen', 'Sam Rivera', 'Taylor Singh', 'Morgan Lee', 'Casey Wilson'];
   const symbols = { Technology: '✧', Sports: '◈', Business: '↗', Culture: '✦', Community: '◎', Other: '◌' };
   const moneyFormatter = new Intl.NumberFormat('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -717,7 +801,7 @@ const Market = (() => {
     if (action !== 'state') {
       const change = Market.apply(demoData, user, action, input);
       if (change) {
-        if (action === 'bet') change.event.bets.push(change.bet);
+        if (action === 'bet' || action === 'removeBet') Market.recordBetChange(change.event, change.bet);
         if (action === 'resolve') change.event.outcome = change.outcome;
         if (action === 'setBettorVisibility') change.event.showBettors = change.showBettors;
         if (action === 'setBetLimits') {
@@ -800,10 +884,29 @@ const Market = (() => {
     return ({ YES: 'Yes won', NO: 'No won', VOID: 'Voided' })[outcome] || '';
   }
 
+  function stakeCapacity(event, side) {
+    if (event.availableMicroshares == null || !event.entryPrices) return Infinity;
+    return Market.maxStakeForShares(event.availableMicroshares, event.entryPrices[side]);
+  }
+
+  function supplyLabel(event) {
+    if (event.id !== featuredMarketId) return '';
+    if (event.availableMicroshares == null) {
+      return Market.status(event) === 'open' ? `<p class="supply">${Market.FEATURED_SHARES} shares available from January 1, 2027 PT</p>` : '';
+    }
+    return `<p class="supply">${formatShares(event.availableMicroshares)} of ${Market.FEATURED_SHARES} shares available across Yes and No</p>`;
+  }
+
   function trades(event) {
-    return `<div class="trade">${['YES', 'NO'].map(side => `<button type="button" class="button ${side.toLowerCase()}"
-      data-bet="${html(event.id)}" data-side="${side}"><span>${side === 'YES' ? 'Yes' : 'No'}</span><strong>${event.entryPrices
-        ? amount(event.entryPrices[side], event) + '/share' : share(event, side)}</strong></button>`).join('')}</div>`;
+    const buttons = ['YES', 'NO'].map(side => {
+      const disabled = stakeCapacity(event, side) < (event.minBetCents || 1);
+      const quote = event.entryPrices ? amount(event.entryPrices[side], event) + '/share' : share(event, side);
+      return `<button type="button" class="button ${side.toLowerCase()}"
+        data-bet="${html(event.id)}" data-side="${side}" ${disabled ? 'disabled' : ''}>
+        <span>${side === 'YES' ? 'Yes' : 'No'}</span><strong>${disabled ? 'Unavailable' : quote}</strong>
+      </button>`;
+    });
+    return `<div class="trade">${buttons.join('')}</div>`;
   }
 
   function chart(event, extra = '') {
@@ -916,14 +1019,40 @@ const Market = (() => {
         <span class="eyebrow"><i class="dot"></i> Open market</span>
         <h2><a href="${eventLink(featured)}">${html(featured.title)}</a></h2>
         <div class="hero-meta"><span>${categoryLabel(featured)}</span><span>${closingLabel(featured)}</span><span>${amount(pool(featured), featured, true)} pool</span></div>
-        ${trades(featured)}</div>${chart(featured)}</section>` : ''}</div>
+        ${trades(featured)}${supplyLabel(featured)}</div>${chart(featured)}</section>` : ''}</div>
       <section class="market-section" aria-labelledby="market-heading"><div class="section-title"><h2 id="market-heading">All markets</h2><span class="count" aria-label="Market count" id="market-count"></span></div>
         <div class="market-controls"><div class="filters" role="group" aria-label="Filter by market status">
           ${[['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], ['resolved', 'Resolved']].map(([value, label]) => `<button class="filter" type="button" data-filter="${value}" aria-pressed="${value === filter}">${label}</button>`).join('')}</div>
           <label class="search"><span class="search-icon" aria-hidden="true"></span><input type="search" id="search" aria-label="Search markets" placeholder="Search markets" value="${html(query)}"></label></div>
-        <div class="grid" id="market-grid"></div></section>`;
+        <div class="grid" id="market-grid"></div></section>
+      ${activityLog(snapshot.events, true)}`;
     renderCards();
     el('search').addEventListener('input', event => { query = event.target.value; renderCards(); });
+  }
+
+  function activityLog(events, includeMarket = false) {
+    const items = events.flatMap(event => (event.log || []).map(entry => ({ event, entry })))
+      .sort((a, b) => b.entry.at.localeCompare(a.entry.at));
+    const rows = items.map(({ event, entry }) => {
+      const added = entry.action === 'Added';
+      const sign = added ? '+' : '−';
+      const side = entry.side === 'YES' ? 'Yes' : 'No';
+      return `<li>
+        <div class="log-description">
+          <div><strong>${html(entry.name || 'A bettor')}</strong> ${added ? 'added' : 'removed'} a ${entry.side ? side + ' ' : ''}bet</div>
+          ${includeMarket ? `<a href="${eventLink(event)}">${html(event.title)}</a>` : ''}
+        </div>
+        ${entry.cents != null ? `<div class="log-change">
+          <strong class="${added ? 'pill-yes' : 'pill-no'}">${sign}${amount(entry.cents, event)}</strong>
+          ${entry.microshares ? `<div class="meta">${sign}${formatShares(entry.microshares)} shares at ${amount(entry.entryPriceCents, event)}</div>` : ''}
+        </div>` : ''}
+        <time class="meta" datetime="${html(entry.at)}">${date(entry.at, true)}</time>
+      </li>`;
+    });
+    return `<section class="panel event-log" aria-label="Event log">
+      <h2>Event log</h2>
+      ${rows.length ? `<ol class="list">${rows.join('')}</ol>` : '<p class="muted">No activity yet.</p>'}
+    </section>`;
   }
 
   function betList(items, includeMarket = false) {
@@ -933,7 +1062,9 @@ const Market = (() => {
         `<strong class="pill-${bet.side.toLowerCase()}">${bet.side === 'YES' ? 'Yes' : 'No'}</strong>`}
       <strong>${amount(bet.cents, event)}</strong></div>
       <div class="meta">${includeMarket ? (bet.side === 'YES' ? 'Yes · ' : 'No · ') : ''}${date(bet.at, true)}</div>
-      ${bet.entryPriceCents ? `<div class="meta">${shareQuantity(bet)} shares at ${amount(bet.entryPriceCents, event)} each</div>` : ''}</li>`).join('')}</ul>`;
+      ${bet.entryPriceCents ? `<div class="meta">${shareQuantity(bet)} shares at ${amount(bet.entryPriceCents, event)} each</div>` : ''}
+      ${Market.status(event) === 'open' ? `<button type="button" class="button quiet" data-remove-bet="${html(bet.id)}" data-event="${html(event.id)}">Remove bet</button>` : ''}
+      </li>`).join('')}</ul>`;
   }
 
   function balanceList(items, showMarket = false) {
@@ -1009,12 +1140,14 @@ const Market = (() => {
             : 'The percentages show how the pool is split. The final payout depends on the pool at closing.'}</p>` : ''}
           ${state === 'open' && !event.entryPrices && Date.parse(event.closesAt) > Market.ENTRY_PRICING_START
             ? '<p class="muted">From January 1, 2027 Pacific Time, new bets buy shares in a separate pool. Bets placed before then settle under the current rules.</p>' : ''}
+          ${supplyLabel(event)}
           ${state === 'open' && limits ? `<p class="muted">${html(limits)}</p>` : ''}
           ${state === 'open' && user?.admin ? `<button class="button" type="button" data-edit-limits="${html(event.id)}">Edit bet limits</button>` : ''}
           ${state === 'closed' ? `<p class="muted">The organizer can now confirm the outcome.</p>
             ${user?.admin ? `<button class="button primary" type="button" data-resolve="${html(event.id)}">Resolve market</button>` : ''}` : ''}
           ${state === 'resolved' && user ? '<p class="muted">See the settlement balances for this result.</p>' : ''}</section>
-          ${user ? `<section class="panel"><h2>Your bets</h2>${betList(bets)}</section>` : ''}</div></div>`;
+          ${user ? `<section class="panel"><h2>Your bets</h2>${betList(bets)}</section>` : ''}</div></div>
+      ${activityLog([event])}`;
   }
 
   function renderActivity() {
@@ -1080,16 +1213,37 @@ const Market = (() => {
     announce(message);
   }
 
+  function confirmRemoval(event, id) {
+    const bet = event?.myBets?.find(item => item.id === id);
+    if (!bet || Market.status(event) !== 'open') return;
+    const shares = bet.entryPriceCents ? ` and release ${shareQuantity(bet)} shares` : '';
+    showModal('Remove bet?', `<form class="form" id="remove-bet">
+      <p>${html(event.title)}</p>
+      <p>This will remove your ${amount(bet.cents, event)} ${bet.side === 'YES' ? 'Yes' : 'No'} bet${shares}. The removal will appear in the event log.</p>
+      <p class="form-error" role="alert"></p>
+      <button type="submit" class="button no">Confirm removal</button>
+      <button type="button" class="button quiet" id="keep-bet">Keep bet</button>
+    </form>`);
+    el('keep-bet').addEventListener('click', () => { if (!waiting) modal.close(); });
+    requestSubmit(el('remove-bet'), async () => {
+      snapshot = await api('removeBet', { eventId: event.id, id });
+      onSuccess('Bet removed.');
+    });
+  }
+
   function openBet(event, side, stake = '') {
     if (!event || Market.status(event) !== 'open') return;
     if (!snapshot.user) return promptToJoin(event, side);
     const requestId = newId();
     const limits = limitSummary(event);
     const entryPriceCents = event.entryPrices?.[side];
+    const capacity = stakeCapacity(event, side);
+    if (capacity < (event.minBetCents || 1)) return onSuccess('Too few shares remain for the minimum bet.', event);
     showModal('Bet ' + (side === 'YES' ? 'Yes' : 'No'), `<p class="muted dialog-text">${html(event.title)}</p>
       <form class="form" id="bet-form"><label>${practice(event) ? 'Stake in points' : 'Stake in ' + event.currency}<input class="field" name="amount"
         required type="text" inputmode="decimal" placeholder="0.00" value="${html(stake)}" autocomplete="off" maxlength="15" ${limits ? 'aria-describedby="bet-limits"' : ''} autofocus></label>
         ${limits ? `<p class="form-note muted" id="bet-limits">${html(limits)}</p>` : ''}
+        ${Number.isFinite(capacity) ? `<p class="form-note">Available at this price · up to ${amount(Math.min(capacity, event.maxBetCents ?? Infinity), event)}</p>` : ''}
         ${entryPriceCents ? `<p class="form-note">${amount(entryPriceCents, event)} per share · <output id="bet-shares"></output></p>
           <p class="form-note muted">Your share count is locked when the bet is accepted. Winnings depend on the final share-priced pool.</p>` :
           '<p class="form-note muted">Your stake is recorded now. Balances are calculated after the outcome is confirmed.</p>'}
@@ -1107,15 +1261,17 @@ const Market = (() => {
     requestSubmit(form, async values => {
       const cents = Market.parseStake(values.get('amount'));
       if (!cents) throw new Error('Enter a positive amount with up to two decimal places.');
+      if (cents > capacity) throw new Error('Your stake exceeds the available shares.');
       try {
         snapshot = await api('bet', { id: requestId, eventId: event.id, side, cents, entryPriceCents });
       } catch (error) {
-        if (errorText(error) !== Market.ENTRY_PRICE_CHANGED) throw error;
+        const message = errorText(error);
+        if (message !== Market.ENTRY_PRICE_CHANGED && message !== Market.SUPPLY_CHANGED) throw error;
         snapshot = await api('state');
         const latest = eventFor(event.id);
         if (!latest || Market.status(latest) !== 'open') return onSuccess('This market is closed for betting.', latest);
         openBet(latest, side, values.get('amount'));
-        el('bet-form').querySelector('.form-error').textContent = Market.ENTRY_PRICE_CHANGED;
+        if (modal.open) el('bet-form').querySelector('.form-error').textContent = message;
         return;
       }
       onSuccess('Bet recorded.', event);
@@ -1275,6 +1431,7 @@ const Market = (() => {
     if (!button) return;
     const data = button.dataset;
     if (data.bet) openBet(eventFor(data.bet), data.side);
+    if (data.removeBet) confirmRemoval(eventFor(data.event), data.removeBet);
     if (data.resolve) openResolve(eventFor(data.resolve));
     if (data.bettorVisibility) toggleBettorVisibility(eventFor(data.bettorVisibility), button);
     if (data.editLimits) openBetLimits(eventFor(data.editLimits));

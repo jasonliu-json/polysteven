@@ -1,5 +1,9 @@
 const Market = (() => {
   const LIMIT = 10;
+  const FEATURED_ID = '56fe9a9a-25ab-4348-af22-08301666ebe9';
+  const FEATURED_SHARES = 100;
+  const SHARE_SCALE = 1000000;
+  const SUPPLY_CHANGED = 'There are too few shares left. Review the available amount.';
   const MAX_POOL = 99999999999999;
   const ENTRY_PRICING_START = Date.parse('2027-01-01T00:00:00-08:00');
   const ENTRY_PRICE_CHANGED = 'The entry price changed. Review the latest quote.';
@@ -66,16 +70,64 @@ const Market = (() => {
   }
 
   function pricedShares(bet) {
-    return BigInt(bet.cents) * BigInt(1000000) / BigInt(bet.entryPriceCents);
+    return BigInt(bet.cents) * BigInt(SHARE_SCALE) / BigInt(bet.entryPriceCents);
   }
 
-  function history(bets) {
+  function availableShares(event) {
+    let remaining = BigInt(FEATURED_SHARES * SHARE_SCALE);
+    for (const bet of event.bets) {
+      if (bet.entryPriceCents != null) remaining -= pricedShares(bet);
+    }
+    return remaining;
+  }
+
+  function maxStakeForShares(microshares, price) {
+    return Number(BigInt(microshares) * BigInt(price) / BigInt(SHARE_SCALE));
+  }
+
+  function eventLog(event, names, showDetails) {
+    const entries = [];
+    function record(bet, at, action) {
+      const entry = { at, action };
+      if (showDetails) {
+        entry.name = names.get(bet.userId) || 'Former member';
+        entry.side = bet.side;
+        entry.cents = bet.cents;
+        if (bet.entryPriceCents != null) {
+          entry.entryPriceCents = bet.entryPriceCents;
+          entry.microshares = pricedShares(bet).toString();
+        }
+      }
+      entries.push(entry);
+    }
+    for (const bet of [...event.bets, ...(event.removedBets || [])]) {
+      record(bet, bet.at, 'Added');
+      if (bet.removedAt) record(bet, bet.removedAt, 'Removed');
+    }
+    return entries.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  function recordBetChange(event, bet) {
+    if (!bet.removedAt) {
+      event.bets.push(bet);
+      return;
+    }
+    event.bets = event.bets.filter(item => item.id !== bet.id);
+    if (!event.removedBets) event.removedBets = [];
+    event.removedBets.push(bet);
+  }
+
+  function history(bets, removedBets = []) {
     const pools = { YES: 0, NO: 0 };
-    const ordered = bets.slice().sort((a, b) => a.at.localeCompare(b.at));
+    const ordered = bets.slice();
+    for (const bet of removedBets) {
+      ordered.push(bet, { at: bet.removedAt, side: bet.side, cents: -bet.cents });
+    }
+    ordered.sort((a, b) => a.at.localeCompare(b.at));
     const points = [];
     ordered.forEach((bet, index) => {
       pools[bet.side] += bet.cents;
-      if (ordered[index + 1]?.at !== bet.at) {
+      if (pools.YES + pools.NO > 0 && ordered[index + 1]?.at !== bet.at) {
         points.push({ at: bet.at, value: 100 * pools.YES / (pools.YES + pools.NO) });
       }
     });
@@ -157,11 +209,15 @@ const Market = (() => {
       id: event.id, title: event.title, category: event.category, closesAt: event.closesAt,
       rules: event.rules, currency: event.currency, outcome: event.outcome,
       minBetCents: event.minBetCents ?? null, maxBetCents: event.maxBetCents ?? null,
-      pools, history: history(event.bets),
+      pools, history: history(event.bets, event.removedBets),
       bettorCount: positions.size
     };
     if (now >= ENTRY_PRICING_START && status(event, now) === 'open') summary.entryPrices = entryPrices(pools);
+    if (event.id === FEATURED_ID && now >= ENTRY_PRICING_START) {
+      summary.availableMicroshares = availableShares(event).toString();
+    }
     const showBettors = event.showBettors !== false;
+    summary.log = eventLog(event, names, showBettors || organizer);
     if (showBettors || organizer) {
       summary.bettors = [...positions].map(([id, position]) => ({
         name: names.get(id), cents: position.cents, microshares: position.microshares.toString()
@@ -218,7 +274,8 @@ const Market = (() => {
     if (action === 'bet') {
       if (!event) throw new Error('This market is unavailable.');
       const bet = { id: input.id, side: input.side, cents: input.cents, userId: person.id, at: new Date(now).toISOString() };
-      const previous = event.bets.find(item => item.id === bet.id);
+      const previous = event.bets.find(item => item.id === bet.id) ||
+        event.removedBets?.find(item => item.id === bet.id);
       const requestedPrice = input.entryPriceCents ?? null;
       if (previous) {
         if (previous.userId === bet.userId && previous.side === bet.side && previous.cents === bet.cents &&
@@ -228,8 +285,22 @@ const Market = (() => {
       checkBet(event, bet, now);
       const price = now >= ENTRY_PRICING_START ? entryPrices(totals(event.bets))[bet.side] : null;
       if (requestedPrice !== price) throw new Error(ENTRY_PRICE_CHANGED);
-      if (price !== null) bet.entryPriceCents = price;
+      if (price !== null) {
+        bet.entryPriceCents = price;
+        if (event.id === FEATURED_ID && pricedShares(bet) > availableShares(event)) {
+          throw new Error(SUPPLY_CHANGED);
+        }
+      }
       return { event, bet };
+    }
+    if (action === 'removeBet') {
+      if (!event) throw new Error('This market is unavailable.');
+      const owned = bet => bet.id === input.id && bet.userId === person.id;
+      if (event.removedBets?.some(owned)) return null;
+      const bet = event.bets.find(owned);
+      if (!bet) throw new Error('You can only remove your own bets.');
+      if (status(event, now) !== 'open') throw new Error('Betting is closed for this market.');
+      return { event, bet: { ...bet, removedAt: new Date(now).toISOString() } };
     }
     if (action === 'settle') {
       const balanceEvent = event || data.archivedEvents?.find(item => item.id === input.eventId);
@@ -279,6 +350,7 @@ const Market = (() => {
     return { outcome: event.outcome, settlements: settlementRows(event, person, names) };
   }
 
-  return { LIMIT, CATEGORIES, ENTRY_PRICING_START, ENTRY_PRICE_CHANGED, status, parseStake, betLimitsFromUnits,
+  return { FEATURED_ID, FEATURED_SHARES, SUPPLY_CHANGED, maxStakeForShares, recordBetChange,
+    LIMIT, CATEGORIES, ENTRY_PRICING_START, ENTRY_PRICE_CHANGED, status, parseStake, betLimitsFromUnits,
     eventFields, apply, previewResolution, publicState, browse, pricedShares };
 })();

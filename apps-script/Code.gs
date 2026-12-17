@@ -7,7 +7,7 @@ const SESSION_REFRESH_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * SESSION_REFRESH_MS;
 const SITE_KEY_HASH = 'POLYSTEVEN_SITE_KEY_HASH';
 const PUBLIC_SITE_ENABLED = 'POLYSTEVEN_PUBLIC_SITE_ENABLED';
-const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'bet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
+const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'bet', 'removeBet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
 const EVENT_HEADERS = {
   id: 'ID', title: 'Question', category: 'Category', closes: 'Closes at (ISO)', currency: 'Currency',
   outcome: 'Outcome', tab: 'Event tab', showBettors: 'Show bettor names', min: 'Minimum bet',
@@ -18,6 +18,7 @@ const HKD_BET_DEFAULTS = [10, 200];
 const DRAFT_BET_LIMIT_HEADINGS = ['Minimum per bet', 'Maximum per bet'];
 const USER_COLUMNS = ['ID', 'Name', 'Invite code', 'Organizer'];
 const ENTRY_PRICE_HEADING = 'Entry price (cents per share)';
+const LOG_HEADERS = [ENTRY_PRICE_HEADING, 'Bet action', 'Share change'];
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
@@ -91,6 +92,7 @@ function setupForecast_() {
     if (properties.getProperty(FORECAST_SHEET_KEY)) return '';
     makeTab_(spreadsheet, 'Events', Object.values(EVENT_HEADERS));
     const users = makeTab_(spreadsheet, 'Participants', USER_COLUMNS);
+    prepareLogView_(spreadsheet);
     const organizer = rows_(users, USER_COLUMNS.length).find(row => row[3] === true);
     const invite = organizer ? organizer[2] : addUser_(users, 'Organizer', true);
     properties.setProperty(FORECAST_SHEET_KEY, spreadsheet.getId());
@@ -390,19 +392,30 @@ function readEvents_(spreadsheet, index, include = () => true) {
     const outcome = value('outcome');
     if (!id || !include({ id, currency, outcome })) return [];
     const sheet = spreadsheet.getSheetByName(value('tab'));
-    const priceColumn = entryPriceColumn_(sheet);
-    const bets = [];
+    const log = logColumns_(sheet);
+    const additions = [];
+    const removals = new Map();
     const ledger = Object.create(null);
-    for (const row of rows_(sheet, Math.max(9, priceColumn))) {
+    for (const row of rows_(sheet, log.width)) {
       const [betId, at, userId, side, cents, , settlementId, state] = row;
+      if (settlementId) ledger[settlementId] = state;
       if (betId) {
-        const price = row[priceColumn - 1];
+        if (row[log.action - 1] === 'Removed') {
+          removals.set(betId, asIso_(at));
+          continue;
+        }
+        const price = row[log.price - 1];
         if (price != null && price !== '' && (!Number.isInteger(price) || price < 1 || price > 99)) {
           throw new Error('Invalid share entry price in ' + sheet.getName() + '.');
         }
-        bets.push({ id: betId, at: asIso_(at), userId, side, cents, entryPriceCents: price || undefined });
+        additions.push({ id: betId, at: asIso_(at), userId, side, cents, entryPriceCents: price || undefined });
       }
-      if (settlementId) ledger[settlementId] = state;
+    }
+    const bets = [];
+    const removedBets = [];
+    for (const bet of additions) {
+      if (removals.has(bet.id)) removedBets.push({ ...bet, removedAt: removals.get(bet.id) });
+      else bets.push(bet);
     }
     let limits;
     try {
@@ -412,19 +425,34 @@ function readEvents_(spreadsheet, index, include = () => true) {
     }
     const visibility = value('showBettors');
     return [{
-      id, currency, outcome, bets, ledger, sheet, indexRow: i + 2,
+      id, currency, outcome, bets, removedBets, ledger, sheet, indexRow: i + 2,
       title: value('title'), category: value('category'), closesAt: asIso_(value('closes')), rules: value('rules'),
       showBettors: visibility === undefined || visibility === '' || visibility === true, ...limits
     }];
   });
 }
 
-function entryPriceColumn_(sheet) {
-  const width = sheet.getLastColumn();
-  if (width < 11) return 0;
-  const [headings] = sheet.getRange(1, 11, 1, width - 10).getValues();
-  const offset = headings.indexOf(ENTRY_PRICE_HEADING);
-  return offset < 0 ? 0 : 11 + offset;
+function logColumns_(sheet, initialize = false) {
+  const width = Math.max(10, sheet.getLastColumn());
+  const headings = width > 10 ? sheet.getRange(1, 11, 1, width - 10).getValues()[0] : [];
+  const missing = LOG_HEADERS.filter(heading => !headings.includes(heading));
+  if (initialize && missing.length) {
+    const max = sheet.getMaxColumns();
+    if (max < width + missing.length) sheet.insertColumnsAfter(max, width + missing.length - max);
+    sheet.getRange(1, width + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
+    headings.push(...missing);
+  }
+  const [price, action, shares] = LOG_HEADERS.map(heading => {
+    const offset = headings.indexOf(heading);
+    return offset < 0 ? 0 : 11 + offset;
+  });
+  return { price, action, shares, width: Math.max(10, price, action, shares) };
+}
+
+function shareChange_(bet) {
+  if (bet.entryPriceCents == null) return 0;
+  const quantity = Number(Market.pricedShares(bet)) / 1000000;
+  return bet.removedAt ? -quantity : quantity;
 }
 
 function asIso_(value) {
@@ -437,10 +465,11 @@ function createEvent_(spreadsheet, index, id, fields) {
   const shortTitle = fields.title.replace(/[^a-zA-Z0-9 ]/g, '').trim().slice(0, 48);
   const tab = 'Market ' + id.slice(0, 8) + (shortTitle ? ' - ' + shortTitle : '');
   const amountHeading = fields.currency === 'PTS' ? 'Stake (hundredths of a point)' : 'Amount (cents)';
-  makeTab_(spreadsheet, tab, [
+  const eventSheet = makeTab_(spreadsheet, tab, [
     'Bet ID', 'Placed at (ISO)', 'Participant ID', 'Side', amountHeading, '',
     'Settlement ID', 'Settlement state', 'Updated at (ISO)', 'Updated by'
   ]);
+  logColumns_(eventSheet, true);
   const row = Array(width).fill('');
   const values = {
     id, tab, title: cellText_(fields.title), category: fields.category, closes: fields.closesAt,
@@ -460,23 +489,18 @@ function limitAmount_(cents) {
 
 function writeChange_(index, person, action, change) {
   const { event } = change;
-  if (action === 'bet') {
-    const bet = change.bet;
-    const row = [bet.id, bet.at, bet.userId, bet.side, bet.cents];
-    if (bet.entryPriceCents != null) {
-      const sheet = event.sheet;
-      let column = entryPriceColumn_(sheet);
-      if (!column) {
-        column = Math.max(11, sheet.getLastColumn() + 1);
-        const width = sheet.getMaxColumns();
-        if (width < column) sheet.insertColumnsAfter(width, column - width);
-        sheet.getRange(1, column).setValue(ENTRY_PRICE_HEADING).setFontWeight('bold');
-      }
-      while (row.length < column - 1) row.push('');
-      row.push(bet.entryPriceCents);
-    }
+  if (action === 'bet' || action === 'removeBet') {
+    // One appended row is both the audit record and the change to the active position.
+    const { bet } = change;
+    const log = logColumns_(event.sheet, true);
+    const row = Array(log.width).fill('');
+    const cents = bet.removedAt ? -bet.cents : bet.cents;
+    row.splice(0, 5, bet.id, bet.removedAt || bet.at, bet.userId, bet.side, cents);
+    row[log.price - 1] = bet.entryPriceCents ?? '';
+    row[log.action - 1] = bet.removedAt ? 'Removed' : 'Added';
+    row[log.shares - 1] = shareChange_(bet);
     event.sheet.appendRow(row);
-    event.bets.push(bet);
+    Market.recordBetChange(event, bet);
   } else if (action === 'resolve') {
     index.getRange(event.indexRow, eventIndexLayout_(index).columns.outcome).setValue(change.outcome);
     event.outcome = change.outcome;
@@ -506,4 +530,46 @@ function writeChange_(index, person, action, change) {
     event.sheet.getRange(offset + 2, 7, 1, 4).setValues([[id, change.state, new Date().toISOString(), person.id]]);
     event.ledger[id] = change.state;
   }
+}
+
+// The overview reads the same append-only rows as the app. New event tabs join it through Events.
+function prepareLogView_(book) {
+  const headings = ['Timestamp (UTC)', 'Market', 'Action', 'Bettor', 'Side', 'Unit',
+    'Stake change', 'Share change', 'Entry price', 'Bet ID'];
+  const sheet = makeTab_(book, 'Event log', headings);
+  if (!sheet.getRange('A2').isBlank()) return sheet;
+  const formula = `=LET(
+    tabs,IFNA(FILTER(Events!G2:G,Events!A2:A<>"",Events!G2:G<>""),""),
+    entries,REDUCE({"","","","","","","","","",""},tabs,LAMBDA(acc,tabname,
+      IF(tabname="",acc,LET(
+        source,INDIRECT("'"&SUBSTITUTE(tabname,"'","''")&"'!A2:M"),
+        ids,CHOOSECOLS(source,1),
+        IF(COUNTA(ids)=0,acc,LET(
+          data,FILTER(source,ids<>""),
+          keys,CHOOSECOLS(data,1),
+          price,CHOOSECOLS(data,11),
+          VSTACK(acc,HSTACK(
+            CHOOSECOLS(data,2),
+            ARRAYFORMULA(IF(keys<>"",XLOOKUP(tabname,Events!G2:G,Events!B2:B),"")),
+            CHOOSECOLS(data,12),
+            ARRAYFORMULA(IFNA(VLOOKUP(CHOOSECOLS(data,3),Participants!A:B,2,FALSE),"Former member")),
+            CHOOSECOLS(data,4),
+            ARRAYFORMULA(IF(keys<>"",XLOOKUP(tabname,Events!G2:G,Events!E2:E),"")),
+            ARRAYFORMULA(CHOOSECOLS(data,5)/100),
+            CHOOSECOLS(data,13),
+            ARRAYFORMULA(IF(price="","",price/100)),
+            keys
+          ))
+        ))
+      ))
+    )),
+    IFNA(SORT(FILTER(entries,CHOOSECOLS(entries,1)<>""),1,FALSE),"")
+  )`;
+  sheet.getRange('A2').setFormula(formula);
+  sheet.getRange('A1:J1').setBackground('#1c393c').setFontColor('#ffffff');
+  sheet.setColumnWidth(1,215).setColumnWidth(2,330).setColumnWidth(4,140).setColumnWidth(10,280);
+  sheet.setColumnWidths(7,3,130);
+  sheet.getRange('G2:G').setNumberFormat('0.00');
+  sheet.getRange('I2:I').setNumberFormat('0.00');
+  return sheet;
 }
