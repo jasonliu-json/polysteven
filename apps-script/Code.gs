@@ -569,11 +569,22 @@ function writeChange_(index, person, action, change) {
 
 // The overview reads the same append-only rows as the app. New event tabs join it through Events.
 function prepareLogView_(book) {
-  const headings = ['Timestamp (UTC)', 'Market', 'Action', 'Bettor', 'Side', 'Unit',
+  const headings = ['Timestamp (PST)', 'Market', 'Action', 'Bettor', 'Side', 'Unit',
     'Stake change', 'Share change', 'Entry price', 'Bet ID'];
   const sheet = makeTab_(book, 'Event log', headings);
   if (!sheet.getRange('A2').isBlank()) return sheet;
-  const formula = `=LET(
+  sheet.getRange('A2').setFormula(logViewFormula_());
+  sheet.getRange('A1:J1').setBackground('#1c393c').setFontColor('#ffffff');
+  sheet.setColumnWidth(1,215).setColumnWidth(2,330).setColumnWidth(4,140).setColumnWidth(10,280);
+  sheet.setColumnWidths(7,3,130);
+  sheet.getRange('G2:G').setNumberFormat('0.00');
+  sheet.getRange('I2:I').setNumberFormat('0.00');
+  return sheet;
+}
+
+// Sort the original ISO timestamps before formatting at a fixed UTC-8 offset.
+function logViewFormula_() {
+  return `=LET(
     tabs,IFNA(FILTER(Events!G2:G,Events!A2:A<>"",Events!G2:G<>""),""),
     entries,REDUCE({"","","","","","","","","",""},tabs,LAMBDA(acc,tabname,
       IF(tabname="",acc,LET(
@@ -598,13 +609,14 @@ function prepareLogView_(book) {
         ))
       ))
     )),
-    IFNA(SORT(FILTER(entries,CHOOSECOLS(entries,1)<>""),1,FALSE),"")
+    IFNA(LET(
+      ordered,SORT(FILTER(entries,CHOOSECOLS(entries,1)<>""),1,FALSE),
+      stamps,CHOOSECOLS(ordered,1),
+      pst,ARRAYFORMULA(TEXT(
+        DATE(VALUE(LEFT(stamps,4)),VALUE(MID(stamps,6,2)),VALUE(MID(stamps,9,2)))+
+        TIME(VALUE(MID(stamps,12,2)),VALUE(MID(stamps,15,2)),VALUE(MID(stamps,18,2)))-8/24,
+        "yyyy-mm-dd hh:mm:ss")&" PST"),
+      HSTACK(pst,CHOOSECOLS(ordered,2,3,4,5,6,7,8,9,10))
+    ),"")
   )`;
-  sheet.getRange('A2').setFormula(formula);
-  sheet.getRange('A1:J1').setBackground('#1c393c').setFontColor('#ffffff');
-  sheet.setColumnWidth(1,215).setColumnWidth(2,330).setColumnWidth(4,140).setColumnWidth(10,280);
-  sheet.setColumnWidths(7,3,130);
-  sheet.getRange('G2:G').setNumberFormat('0.00');
-  sheet.getRange('I2:I').setNumberFormat('0.00');
-  return sheet;
 }

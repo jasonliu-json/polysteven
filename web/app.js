@@ -18,6 +18,11 @@
   const poolFormatter = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 2 });
   const shortDate = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
   const fullDate = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium', timeStyle: 'long' });
+  // Etc/GMT uses the reversed POSIX sign. PST stays at UTC-08:00 all year.
+  const logDate = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Etc/GMT+8', month: 'short', day: 'numeric', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
+  });
   let snapshot;
   let session = '';
   let filter = 'all';
@@ -437,7 +442,7 @@
           <strong class="${added ? 'pill-yes' : 'pill-no'}">${sign}${amount(entry.cents, event)}</strong>
           ${entry.microshares ? `<div class="meta">${sign}${formatShares(entry.microshares)} shares${entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''}</div>` : ''}
         </div>` : ''}
-        <time class="meta" datetime="${html(entry.at)}">${date(entry.at, true)}</time>
+        <time class="meta" datetime="${html(entry.at)}">${logDate.format(new Date(entry.at))} PST</time>
       </li>`;
     });
     return `<section class="panel event-log" aria-label="Event log">
@@ -495,16 +500,19 @@
     return `<section class="panel" aria-labelledby="bettors-heading">
       <h2 id="bettors-heading">Bettors</h2>
       ${bettors.length ? `<table class="bettor-totals" aria-labelledby="bettors-heading">
-        <thead><tr><th scope="col">Name</th><th scope="col">Total stake</th><th scope="col">${event.projectsOpening ? 'Projected shares' : 'Total shares'}</th></tr></thead>
-        <tbody>${bettors.map(({ name, cents, microshares, projectedMicroshares }) => `<tr>
-          <th scope="row">${html(name)}</th><td>${amount(cents, event)}</td>
+        <thead><tr><th scope="col">Name</th><th scope="col">Side</th><th scope="col">Total stake</th><th scope="col">${event.projectsOpening ? 'Projected shares' : 'Total shares'}</th></tr></thead>
+        <tbody>${bettors.map(({ name, sides, cents, microshares, projectedMicroshares }) => `<tr>
+          <th scope="row">${html(name)}</th>
+          <td class="bettor-side">${(sides || []).map(side => side === 'YES'
+            ? '<strong class="pill-yes">Yes</strong>' : '<strong class="pill-no">No</strong>').join(' / ') || '—'}</td>
+          <td>${amount(cents, event)}</td>
           <td>${microshares == null ? '—' : html(formatShares(projectedMicroshares ?? microshares))}</td>
         </tr>`).join('')}</tbody></table>
         ${event.projectsOpening ? '<p class="muted">These estimates change with each bet until midnight Pacific on January 1, 2027.</p>' : ''}` :
         '<p class="muted">No bettors yet.</p>'}
       ${organizer ? `<div class="bettor-visibility">
-        <p class="muted">${visible ? 'Visitors can see names, stakes and shares.' : 'The public list is hidden.'}</p>
-        <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names, stakes and shares to visitors</button>
+        <p class="muted">${visible ? 'Visitors can see names, sides, stakes and shares.' : 'The public list is hidden.'}</p>
+        <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names, sides, stakes and shares to visitors</button>
       </div>` : ''}
     </section>`;
   }
@@ -813,7 +821,7 @@
       snapshot = await api('setBettorVisibility', { eventId: event.id, showBettors });
       render();
       if (window.location.hash === eventLink(event)) app.querySelector('[data-bettor-visibility]')?.focus();
-      announce(showBettors ? 'Bettor names, stakes and shares are public.' : 'The public bettor list is hidden.');
+      announce(showBettors ? 'Bettor names, sides, stakes and shares are public.' : 'The public bettor list is hidden.');
     } catch (error) {
       button.disabled = false;
       announce(errorText(error));

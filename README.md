@@ -48,7 +48,7 @@ Open **Events** in Google Sheets and find the market by its question. Enter the 
 
 ### Choose whether visitors see bettor names, stakes and shares
 
-Visitors can see each bettor’s display name, total stake and total shares on a market by default. **Total shares** includes both Yes and No shares. Until January 1, the featured market shows **Projected shares** based on current stakes. These estimates change as bets are added or removed. To change this, sign in with the organizer invite, open the market, and click **Show bettor names, stakes and shares to visitors** in **Bettors**. The toggle applies to that market. The organizer can always see the list. Markets previously set to private stay private until the organizer turns visibility on.
+Visitors can see each bettor’s display name, active side (Yes, No or both), total stake and total shares on a market by default. **Total shares** includes both Yes and No shares. Until January 1, the featured market shows **Projected shares** based on current stakes. These estimates change as bets are added or removed. To change this, sign in with the organizer invite, open the market, and click **Show bettor names, sides, stakes and shares to visitors** in **Bettors**. The toggle applies to that market. The organizer can always see the list. Markets previously set to private stay private until the organizer turns visibility on.
 
 ### Share pricing from January 1, 2027
 
@@ -68,7 +68,7 @@ If there are active bets at midnight, all 100 shares are taken. If there are non
 
 While a market is open, members can remove their own whole bet under **Your bets** on the market page or **My activity**. Choose **Remove bet**, check the stake and shares, then **Confirm removal**. This reverses the original stake and releases all shares bought with that bet. A removed bet contributes to the history only. Other bettors keep their entry prices.
 
-The **Event log** at the bottom of the homepage combines activity across listed markets. Each market also has its own log. Anyone can read these logs. When the organizer hides the bettor list, visitors see the time and action only. The organizer can still see the details.
+The **Event log** at the bottom of the homepage combines activity across listed markets. Each market also has its own log. Anyone can read these logs. The site and the organizer’s **Event log** tab show Pacific Standard Time (PST, UTC−8) year-round. The original event rows keep UTC timestamps. When the organizer hides the bettor list, visitors see the time and action only. The organizer can still see the details.
 
 The private **Event log** tab combines the listed markets and shows changes in the market’s stake unit. Each event tab keeps the original row and appends a removal with the same bet ID, a new timestamp and negative changes. **Bet action** identifies additions and removals. **Share change** is in shares, and the stake and entry price are in hundredths of the market’s stake unit. Use the website to remove bets so both actions stay in the log.
 

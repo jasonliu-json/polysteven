@@ -147,7 +147,18 @@ const stakes = [12000, 15000, 10000, 5000, 8000, 5000].map((cents, i) => ({
 const owners = [1,2,3,4,1,2];
 stakes.forEach((bet,i) => transact(users[owners[i]],'bet',bet,cutover-100+i));
 transact(users[2],'removeBet',stakes[5],cutover-2);
+// Sides are distinct, ordered Yes then No and based only on active bets.
+const mixed = reread(cutover-1);
+const sidesFor = () => Market.browse([mixed],users,cutover-1).events[0].bettors
+  .find(b=>b.name===users[1].name).sides;
+assert.deepEqual(sidesFor(), ['YES']);
+const otherSide = {...mixed.bets[0],id:'opposite-side-bet',side:'NO'};
+mixed.bets.unshift(otherSide);
+assert.deepEqual(sidesFor(), ['YES','NO']);
+Market.recordBetChange(mixed,{...otherSide,removedAt:new Date(cutover-1).toISOString()});
+assert.deepEqual(sidesFor(), ['YES']);
 const projected = summary(cutover-1);
+assert.deepEqual(projected.bettors.find(b=>b.name===users[2].name).sides,['NO']);
 assert.deepEqual(users.slice(1,5).map(user=>projected.bettors.find(b=>b.name===user.name).projectedMicroshares),['40000000','30000000','20000000','10000000']);
 assert.ok(projected.bettors.every(b=>b.microshares==='0'));
 assert.equal(openingSheet.getLastRow(),8);

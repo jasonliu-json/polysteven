@@ -246,7 +246,8 @@ const Market = (() => {
     activateOpening(event, now);
     const positions = new Map();
     for (const bet of event.bets) {
-      const position = positions.get(bet.userId) || { cents: 0, microshares: BigInt(0) };
+      const position = positions.get(bet.userId) || { cents: 0, microshares: BigInt(0), sides: new Set() };
+      position.sides.add(bet.side);
       position.cents += bet.cents;
       if (hasShares(bet)) position.microshares += pricedShares(bet);
       positions.set(bet.userId, position);
@@ -270,7 +271,8 @@ const Market = (() => {
     if (showBettors || organizer) {
       const projections = summary.projectsOpening ? openingPlan(event).people : null;
       summary.bettors = [...positions].map(([id, position]) => ({
-        name: names.get(id), cents: position.cents, microshares: position.microshares.toString(),
+        name: names.get(id), sides: SIDES.filter(side => position.sides.has(side)),
+        cents: position.cents, microshares: position.microshares.toString(),
         ...(projections ? { projectedMicroshares: String(projections.get(id)) } : {})
       }))
         .filter(({ name }) => typeof name === 'string' && name.trim())
