@@ -688,12 +688,11 @@ const Market = (() => {
   const symbols = { Technology: '✧', Sports: '◈', Business: '↗', Culture: '✦', Community: '◎', Other: '◌' };
   const moneyFormatter = new Intl.NumberFormat('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const poolFormatter = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 2 });
-  const shortDate = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
-  const fullDate = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium', timeStyle: 'long' });
   // Etc/GMT uses the reversed POSIX sign. PST stays at UTC-08:00 all year.
-  const logDate = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Etc/GMT+8', month: 'short', day: 'numeric', year: 'numeric',
-    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
+  const pst = { timeZone: 'Etc/GMT+8', month: 'short', day: 'numeric' };
+  const shortDate = new Intl.DateTimeFormat('en-US', pst);
+  const fullDate = new Intl.DateTimeFormat('en-US', {
+    ...pst, year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
   });
   let snapshot;
   let session = '';
@@ -732,7 +731,7 @@ const Market = (() => {
   const eventLink = event => '#market/' + encodeURIComponent(event.id);
   const eventFor = id => snapshot?.events.find(event => event.id === id);
   const initials = name => name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
-  const date = (value, full = false) => (full ? fullDate : shortDate).format(new Date(value));
+  const date = (value, full = false) => (full ? fullDate : shortDate).format(new Date(value)) + ' PST';
   const newId = () => window.crypto.randomUUID?.() || Array.from(window.crypto.getRandomValues(new Uint8Array(16)), val => val.toString(16).padStart(2, '0')).join('');
 
   function storage(store, key, data) {
@@ -941,7 +940,7 @@ const Market = (() => {
   }
 
   function closingLabel(event) {
-    return (Market.status(event) === 'open' ? 'Closes ' : 'Closed ') + date(event.closesAt);
+    return (Market.status(event) === 'open' ? 'Closes ' : 'Closed ') + date(event.closesAt, true);
   }
 
   function outcomeLabel(outcome) {
@@ -956,7 +955,7 @@ const Market = (() => {
   function supplyLabel(event) {
     if (event.id !== featuredMarketId) return '';
     if (event.availableMicroshares == null) {
-      return event.projectsOpening ? `<p class="supply">At midnight Pacific on January 1, 2027, bettors split ${Market.FEATURED_SHARES} shares in proportion to their active stakes.</p>` : '';
+      return event.projectsOpening ? `<p class="supply">At midnight PST on January 1, 2027, bettors split ${Market.FEATURED_SHARES} shares in proportion to their active stakes.</p>` : '';
     }
     return `<p class="supply">${formatShares(event.availableMicroshares)} of ${Market.FEATURED_SHARES} shares available across Yes and No${event.availableMicroshares === '0' && event.entryPrices ? '. All shares are held. New bets require someone to remove a bet.' : ''}</p>`;
   }
@@ -1114,7 +1113,7 @@ const Market = (() => {
           <strong class="${added ? 'pill-yes' : 'pill-no'}">${sign}${amount(entry.cents, event)}</strong>
           ${entry.microshares ? `<div class="meta">${sign}${formatShares(entry.microshares)} shares${entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''}</div>` : ''}
         </div>` : ''}
-        <time class="meta" datetime="${html(entry.at)}">${logDate.format(new Date(entry.at))} PST</time>
+        <time class="meta" datetime="${html(entry.at)}">${date(entry.at, true)}</time>
       </li>`;
     });
     return `<section class="panel event-log" aria-label="Event log">
@@ -1180,7 +1179,7 @@ const Market = (() => {
           <td>${amount(cents, event)}</td>
           <td>${microshares == null ? '—' : html(formatShares(projectedMicroshares ?? microshares))}</td>
         </tr>`).join('')}</tbody></table>
-        ${event.projectsOpening ? '<p class="muted">These estimates change with each bet until midnight Pacific on January 1, 2027.</p>' : ''}` :
+        ${event.projectsOpening ? '<p class="muted">These estimates change with each bet until midnight PST on January 1, 2027.</p>' : ''}` :
         '<p class="muted">No bettors yet.</p>'}
       ${organizer ? `<div class="bettor-visibility">
         <p class="muted">${visible ? 'Visitors can see names, sides, stakes and shares.' : 'The public list is hidden.'}</p>
@@ -1214,7 +1213,7 @@ const Market = (() => {
           ${state === 'open' && event.id === featuredMarketId && (event.projectsOpening || event.entryPrices)
             ? '<p class="muted">Each bet keeps its Yes or No side. All winning shares split the losing stakes in one pool.</p>' : ''}
           ${state === 'open' && event.id !== featuredMarketId && !event.entryPrices && Date.parse(event.closesAt) > Market.ENTRY_PRICING_START
-            ? '<p class="muted">From January 1, 2027 Pacific Time, new bets buy shares in a separate pool. Bets placed before then settle under the current rules.</p>' : ''}
+            ? '<p class="muted">From midnight PST on January 1, 2027, new bets buy shares in a separate pool. Bets placed before then settle under the current rules.</p>' : ''}
           ${supplyLabel(event)}
           ${state === 'open' && limits ? `<p class="muted">${html(limits)}</p>` : ''}
           ${state === 'open' && user?.admin ? `<button class="button" type="button" data-edit-limits="${html(event.id)}">Edit bet limits</button>` : ''}

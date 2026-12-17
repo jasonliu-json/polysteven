@@ -32,7 +32,7 @@ The organizer’s row has **Organizer** set to `TRUE` in column D. Use that row�
    | B2 | A question that can be answered Yes or No, between 8 and 110 characters |
    | B3 | A category from the dropdown |
    | B4 | **HKD** by default. The dropdown also supports **CAD**, **USD**, and **Practice points**. |
-   | B5 | A future cutoff such as `2027-01-31 21:00` in the time zone shown in B7. An ISO timestamp such as `2027-02-01T05:00:00Z` also works. |
+   | B5 | A future cutoff such as `2027-01-31 21:00` in PST (UTC−8 year-round), as shown in B7. An ISO timestamp such as `2027-01-31T21:00:00-08:00` also works. |
    | B6 | The criteria for Yes and No, the evidence to use, and when to void an inconclusive result |
    | B9 | Minimum amount per bet. Blank uses HKD 10 on an HKD market. |
    | B10 | Maximum amount per bet. Blank uses HKD 200 on an HKD market. |
@@ -52,13 +52,13 @@ Visitors can see each bettor’s display name, active side (Yes, No or both), to
 
 ### Share pricing from January 1, 2027
 
-Starting at midnight Pacific Time on January 1, 2027, new bets buy shares. The bet form shows the price and share count before you submit. A stake of HKD 10 at HKD 0.40 per share buys 25 shares. The server locks the price when it records the bet. If the quote changes before submission, the form asks you to review it again.
+Starting at midnight PST on January 1, 2027, new bets buy shares. The bet form shows the price and share count before you submit. A stake of HKD 10 at HKD 0.40 per share buys 25 shares. The server locks the price when it records the bet. If the quote changes before submission, the form asks you to review it again.
 
 Each side starts with a virtual stake of 100 in the market’s stake unit. The app uses those amounts and the market’s recorded Yes and No stakes to quote prices from 0.01 to 0.99 per share. The virtual stakes affect quotes only. The app records the entry price in the event tab and shows it in **My activity**.
 
 ### Opening allocation for the 2027 girlfriend market
 
-At midnight Pacific on January 1, 2027 (08:00 UTC), the featured market splits **100 shares total** across Yes and No. Each person receives 100 × their active stake ÷ all active stakes. For example, HKD 200 of HKD 500 earns 40 shares. Each person's shares are divided across their original bets in proportion to the amounts, preserving each side. Rounding uses largest remainders at six decimal places so the total is exactly 100.
+At midnight PST on January 1, 2027, the featured market splits **100 shares total** across Yes and No. Each person receives 100 × their active stake ÷ all active stakes. For example, HKD 200 of HKD 500 earns 40 shares. Each person's shares are divided across their original bets in proportion to the amounts, preserving each side. Rounding uses largest remainders at six decimal places so the total is exactly 100.
 
 No organizer action is needed. The first app request at or after the cutoff records one **Allocated** row per eligible bet in Sheets, effective at midnight, with zero change in stake. Bets removed before midnight are excluded. Once assigned, shares stay fixed. Removing a bet releases only its shares. No one else’s allocation changes.
 
@@ -68,13 +68,13 @@ If there are active bets at midnight, all 100 shares are taken. If there are non
 
 While a market is open, members can remove their own whole bet under **Your bets** on the market page or **My activity**. Choose **Remove bet**, check the stake and shares, then **Confirm removal**. This reverses the original stake and releases all shares bought with that bet. A removed bet contributes to the history only. Other bettors keep their entry prices.
 
-The **Event log** at the bottom of the homepage combines activity across listed markets. Each market also has its own log. Anyone can read these logs. The site and the organizer’s **Event log** tab show Pacific Standard Time (PST, UTC−8) year-round. The original event rows keep UTC timestamps. When the organizer hides the bettor list, visitors see the time and action only. The organizer can still see the details.
+The **Event log** at the bottom of the homepage combines activity across listed markets. Each market also has its own log. Anyone can read these logs. All site timestamps, chart dates and organizer logs use Pacific Standard Time (PST, UTC−8) year-round. Market deadlines, bet records and settlement updates in Sheets use the equivalent ISO offset `-08:00`. When the organizer hides the bettor list, visitors see the time and action only. The organizer can still see the details.
 
 The private **Event log** tab combines the listed markets and shows changes in the market’s stake unit. Each event tab keeps the original row and appends a removal with the same bet ID, a new timestamp and negative changes. **Bet action** identifies additions and removals. **Share change** is in shares, and the stake and entry price are in hundredths of the market’s stake unit. Use the website to remove bets so both actions stay in the log.
 
 ## 3. End betting and confirm an outcome
 
-1. At the scheduled cutoff, the server stops taking bets and the market shows **Betting closed**. To close early, find the exact question in **Events** and set its **Closes at (ISO)** cell in column D to the current time or a past time. Use an ISO timestamp with `Z` or an explicit offset. Reload the site and verify **Betting closed** appears.
+1. At the scheduled cutoff, the server stops taking bets and the market shows **Betting closed**. To close early, find the exact question in **Events** and set its **Closes at (PST)** cell in column D to the current time or a past time. Enter `YYYY-MM-DD HH:MM` in PST or an ISO timestamp with an explicit offset. Reload the site and verify **Betting closed** appears.
 2. On the live site, open **Balances** or **My activity** and enter the organizer’s invite code. Return to **Markets** and open the closed market.
 3. Click **Resolve market**. Select **Yes wins**, **No wins**, or **Void market** according to the published rules.
 4. Click **Preview settlement** and review each payer, payee and amount. Use **Change outcome** if you need to revise the selection.

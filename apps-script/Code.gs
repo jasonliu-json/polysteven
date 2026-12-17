@@ -9,10 +9,12 @@ const SITE_KEY_HASH = 'POLYSTEVEN_SITE_KEY_HASH';
 const PUBLIC_SITE_ENABLED = 'POLYSTEVEN_PUBLIC_SITE_ENABLED';
 const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'bet', 'removeBet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
 const EVENT_HEADERS = {
-  id: 'ID', title: 'Question', category: 'Category', closes: 'Closes at (ISO)', currency: 'Currency',
+  id: 'ID', title: 'Question', category: 'Category', closes: 'Closes at (PST)', currency: 'Currency',
   outcome: 'Outcome', tab: 'Event tab', showBettors: 'Show bettor names', min: 'Minimum bet',
   max: 'Maximum bet', rules: 'Resolution rules'
 };
+const PST_ZONE_LABEL = 'PST (UTC−08:00 year-round)';
+const PST_DEADLINE_NOTE = 'Enter YYYY-MM-DD HH:MM in PST, or an ISO timestamp with an explicit offset.';
 const EVENT_SETTINGS = ['showBettors', 'min', 'max'];
 const HKD_BET_DEFAULTS = [10, 200];
 const DRAFT_BET_LIMIT_HEADINGS = ['Minimum per bet', 'Maximum per bet'];
@@ -91,7 +93,9 @@ function setupForecast_() {
   const properties = PropertiesService.getScriptProperties();
   const code = withLock_(() => {
     if (properties.getProperty(FORECAST_SHEET_KEY)) return '';
-    makeTab_(spreadsheet, 'Events', Object.values(EVENT_HEADERS));
+    const index = makeTab_(spreadsheet, 'Events', Object.values(EVENT_HEADERS));
+    index.setColumnWidth(4, 265);
+    index.getRange('D2:D').setNumberFormat('@').setNote(PST_DEADLINE_NOTE);
     const users = makeTab_(spreadsheet, 'Participants', USER_COLUMNS);
     prepareLogView_(spreadsheet);
     const organizer = rows_(users, USER_COLUMNS.length).find(row => row[3] === true);
@@ -117,6 +121,8 @@ function openForecastMarketDraft_() {
   const draft = withLock_(() => {
     const existing = spreadsheet.getSheetByName('Market draft');
     if (existing) {
+      existing.getRange('B7').setValue(PST_ZONE_LABEL);
+      existing.getRange('B5').setNote(PST_DEADLINE_NOTE);
       setDraftStakeUnitValidation_(existing);
       initializeDraftBetLimits_(existing);
       return existing;
@@ -128,14 +134,14 @@ function openForecastMarketDraft_() {
       ['Stake unit', 'HKD'],
       ['Betting closes', ''],
       ['Resolution rules', ''],
-      ['Time zone for local deadlines', spreadsheet.getSpreadsheetTimeZone()],
+      ['Time zone for local deadlines', PST_ZONE_LABEL],
       ['Status', 'Fill in the draft, then choose PolySteven → Publish market draft.']
     ]);
     sheet.getRange('B3').setDataValidation(SpreadsheetApp.newDataValidation()
       .requireValueInList(Market.CATEGORIES, true).setAllowInvalid(false).build());
     setDraftStakeUnitValidation_(sheet);
     initializeDraftBetLimits_(sheet);
-    sheet.getRange('B5').setNumberFormat('@').setNote('Enter YYYY-MM-DD HH:MM in the listed time zone, or paste an ISO timestamp with its offset.');
+    sheet.getRange('B5').setNumberFormat('@').setNote(PST_DEADLINE_NOTE);
     sheet.getRange('B2:B8').setWrap(true);
     sheet.setColumnWidth(1, 200).setColumnWidth(2, 450);
     return sheet;
@@ -212,20 +218,19 @@ function publishForecastMarketDraft_() {
   }
 }
 
-function draftDeadline_(value, timeZone) {
-  if (value instanceof Date) return value.toISOString();
+// A date typed into Sheets may be returned as a Date in the workbook's own zone.
+function draftDeadline_(value, sheetZone) {
+  if (value instanceof Date) value = Utilities.formatDate(value, sheetZone, 'yyyy-MM-dd HH:mm:ss');
   const text = String(value).trim();
   const local = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(:\d{2})?$/.exec(text);
   if (local) {
-    const stamp = local[1] + ' ' + local[2] + (local[3] || ':00');
-    const pattern = 'yyyy-MM-dd HH:mm:ss';
-    const date = Utilities.parseDate(stamp, timeZone, pattern);
-    if (Utilities.formatDate(date, timeZone, pattern) === stamp) return date.toISOString();
+    const stamp = local[1] + 'T' + local[2] + (local[3] || ':00') + '.000-08:00';
+    if (Number.isFinite(Date.parse(stamp)) && pstStamp_(stamp) === stamp) return asIso_(stamp);
   }
   if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(text) && Number.isFinite(Date.parse(text))) {
     return new Date(text).toISOString();
   }
-  throw new Error('Enter a closing date and time in B5, such as 2027-01-31 21:00.');
+  throw new Error('Enter a PST deadline, such as 2027-01-31 21:00.');
 }
 
 function marketRequest(credential, action, input) {
@@ -364,6 +369,7 @@ function eventIndexLayout_(index) {
   const [headings] = index.getRange(1, 1, 1, width).getValues();
   const columns = Object.fromEntries(Object.entries(EVENT_HEADERS)
     .map(([key, heading]) => [key, headings.indexOf(heading) + 1]));
+  if (!columns.closes) columns.closes = headings.indexOf('Closes at (ISO)') + 1;
   const missing = Object.keys(columns).filter(key => !columns[key] && !EVENT_SETTINGS.includes(key));
   if (missing.length) throw new Error(`${index.getName()} is missing ${missing.map(key => EVENT_HEADERS[key]).join(', ')}.`);
   return { columns, width };
@@ -439,7 +445,7 @@ function readEvents_(spreadsheet, index, include = () => true, now = Date.now())
     const visibility = value('showBettors');
     const event = {
       id, currency, outcome, bets, removedBets, ledger, sheet, indexRow: i + 2,
-      title: value('title'), category: value('category'), closesAt: asIso_(value('closes')), rules: value('rules'),
+      title: value('title'), category: value('category'), closesAt: value('closes') instanceof Date ? asIso_(value('closes')) : draftDeadline_(value('closes')), rules: value('rules'),
       showBettors: visibility === undefined || visibility === '' || visibility === true, ...limits
     };
     const allocated = Market.activateOpening(event, now);
@@ -452,7 +458,7 @@ function readEvents_(spreadsheet, index, include = () => true, now = Date.now())
 // One batch, linked to the original bet IDs, with no extra stake or entry price.
 function writeOpening_(sheet, bets) {
   const log = logColumns_(sheet, true);
-  const stamp = new Date(Market.ENTRY_PRICING_START).toISOString();
+  const stamp = pstStamp_(Market.ENTRY_PRICING_START);
   const values = bets.map(bet => {
     const row = Array(log.width).fill('');
     row.splice(0, 5, bet.id, stamp, bet.userId, bet.side, 0);
@@ -490,6 +496,11 @@ function shareChange_(bet) {
   return bet.removedAt ? -quantity : quantity;
 }
 
+// Keep internal instants canonical for comparisons. Sheet timestamps retain milliseconds.
+function pstStamp_(value) {
+  return new Date(new Date(value).getTime() - 8 * 3600000).toISOString().replace(/Z$/, '-08:00');
+}
+
 function asIso_(value) {
   return new Date(value).toISOString();
 }
@@ -501,13 +512,14 @@ function createEvent_(spreadsheet, index, id, fields) {
   const tab = 'Market ' + id.slice(0, 8) + (shortTitle ? ' - ' + shortTitle : '');
   const amountHeading = fields.currency === 'PTS' ? 'Stake (hundredths of a point)' : 'Amount (cents)';
   const eventSheet = makeTab_(spreadsheet, tab, [
-    'Bet ID', 'Placed at (ISO)', 'Participant ID', 'Side', amountHeading, '',
-    'Settlement ID', 'Settlement state', 'Updated at (ISO)', 'Updated by'
+    'Bet ID', 'Placed at (PST)', 'Participant ID', 'Side', amountHeading, '',
+    'Settlement ID', 'Settlement state', 'Updated at (PST)', 'Updated by'
   ]);
+  eventSheet.setColumnWidth(2, 265).setColumnWidth(9, 265);
   logColumns_(eventSheet, true);
   const row = Array(width).fill('');
   const values = {
-    id, tab, title: cellText_(fields.title), category: fields.category, closes: fields.closesAt,
+    id, tab, title: cellText_(fields.title), category: fields.category, closes: pstStamp_(fields.closesAt),
     currency: fields.currency, rules: cellText_(fields.rules)
   };
   for (const [key, value] of Object.entries(values)) row[columns[key] - 1] = value;
@@ -530,7 +542,7 @@ function writeChange_(index, person, action, change) {
     const log = logColumns_(event.sheet, true);
     const row = Array(log.width).fill('');
     const cents = bet.removedAt ? -bet.cents : bet.cents;
-    row.splice(0, 5, bet.id, bet.removedAt || bet.at, bet.userId, bet.side, cents);
+    row.splice(0, 5, bet.id, pstStamp_(bet.removedAt || bet.at), bet.userId, bet.side, cents);
     row[log.price - 1] = bet.entryPriceCents ?? '';
     row[log.action - 1] = bet.removedAt ? 'Removed' : 'Added';
     row[log.shares - 1] = shareChange_(bet);
@@ -562,7 +574,7 @@ function writeChange_(index, person, action, change) {
     const existing = entries.findIndex(row => row[6] === id);
     const firstFree = entries.findIndex(row => !row[6]);
     const offset = existing >= 0 ? existing : (firstFree >= 0 ? firstFree : entries.length);
-    event.sheet.getRange(offset + 2, 7, 1, 4).setValues([[id, change.state, new Date().toISOString(), person.id]]);
+    event.sheet.getRange(offset + 2, 7, 1, 4).setValues([[id, change.state, pstStamp_(Date.now()), person.id]]);
     event.ledger[id] = change.state;
   }
 }
@@ -582,7 +594,7 @@ function prepareLogView_(book) {
   return sheet;
 }
 
-// Sort the original ISO timestamps before formatting at a fixed UTC-8 offset.
+// Normalize legacy UTC and new PST rows before sorting, retaining milliseconds for ordering.
 function logViewFormula_() {
   return `=LET(
     tabs,IFNA(FILTER(Events!G2:G,Events!A2:A<>"",Events!G2:G<>""),""),
@@ -594,8 +606,13 @@ function logViewFormula_() {
           data,FILTER(source,ids<>""),
           keys,CHOOSECOLS(data,1),
           price,CHOOSECOLS(data,11),
+          stamps,CHOOSECOLS(data,2),
+          pst,ARRAYFORMULA(IF(RIGHT(stamps,6)="-08:00",SUBSTITUTE(LEFT(stamps,23),"T"," "),
+            TEXT(DATE(VALUE(LEFT(stamps,4)),VALUE(MID(stamps,6,2)),VALUE(MID(stamps,9,2)))+
+              TIME(VALUE(MID(stamps,12,2)),VALUE(MID(stamps,15,2)),VALUE(MID(stamps,18,2)))-8/24,
+              "yyyy-mm-dd hh:mm:ss")&MID(stamps,20,4))),
           VSTACK(acc,HSTACK(
-            CHOOSECOLS(data,2),
+            pst,
             ARRAYFORMULA(IF(keys<>"",XLOOKUP(tabname,Events!G2:G,Events!B2:B),"")),
             CHOOSECOLS(data,12),
             ARRAYFORMULA(IFNA(VLOOKUP(CHOOSECOLS(data,3),Participants!A:B,2,FALSE),"Former member")),
@@ -611,12 +628,7 @@ function logViewFormula_() {
     )),
     IFNA(LET(
       ordered,SORT(FILTER(entries,CHOOSECOLS(entries,1)<>""),1,FALSE),
-      stamps,CHOOSECOLS(ordered,1),
-      pst,ARRAYFORMULA(TEXT(
-        DATE(VALUE(LEFT(stamps,4)),VALUE(MID(stamps,6,2)),VALUE(MID(stamps,9,2)))+
-        TIME(VALUE(MID(stamps,12,2)),VALUE(MID(stamps,15,2)),VALUE(MID(stamps,18,2)))-8/24,
-        "yyyy-mm-dd hh:mm:ss")&" PST"),
-      HSTACK(pst,CHOOSECOLS(ordered,2,3,4,5,6,7,8,9,10))
+      HSTACK(ARRAYFORMULA(LEFT(CHOOSECOLS(ordered,1),19)&" PST"),CHOOSECOLS(ordered,2,3,4,5,6,7,8,9,10))
     ),"")
   )`;
 }

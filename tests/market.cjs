@@ -4,6 +4,16 @@ const assert = require('node:assert/strict');
 const project = vm.createContext({ console, assert });
 vm.runInContext(fs.readFileSync('market.js','utf8') + '\n' + fs.readFileSync('apps-script/Code.gs','utf8'), project);
 vm.runInContext(`
+// PST stays at UTC-08:00 in both winter and summer. Sheet round trips keep milliseconds.
+for (const day of ['2027-01-01','2027-07-01']) {
+  assert.equal(draftDeadline_(day+' 00:00'),day+'T08:00:00.000Z');
+  assert.equal(draftDeadline_(day+'T00:00:00-07:00'),day+'T07:00:00.000Z');
+  const stamp=day+'T08:01:02.123Z';
+  assert.equal(pstStamp_(stamp),day+'T00:01:02.123-08:00');
+  assert.equal(asIso_(pstStamp_(stamp)),stamp);
+}
+assert.throws(()=>draftDeadline_('2027-02-29 09:00'),/deadline/);
+assert.equal(pstStamp_('2027-01-01T07:59:59.999Z'),'2026-12-31T23:59:59.999-08:00');
 const users = ['admin','legacy-yes','legacy-no','early','late','loser'].map(id => ({id,name:id,admin:id==='admin'}));
 const event = {id:'event', title:'Event', currency:'HKD', bets:[], ledger:{}, closesAt:'2028-01-01T08:00:00Z'};
 const data = {users, events:[event]};
@@ -95,6 +105,7 @@ assert.equal(summary().log.length,0);
 assert.throws(()=>transact(users[1],'bet',{...betA,cents:5001}),/few shares/);
 transact(users[1],'bet',betA);
 assert.equal(summary().availableMicroshares,'50000000');
+assert.equal(testSheet.getRange(2,2).getValues()[0][0],'2027-01-01T00:00:00.000-08:00');
 assert.equal(summary().entryPrices.NO,44);
 assert.equal(summary().log[0].microshares,'50000000');
 assert.equal(Market.maxStakeForShares(summary().availableMicroshares,44),2200);
