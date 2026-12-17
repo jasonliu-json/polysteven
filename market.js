@@ -70,13 +70,62 @@ const Market = (() => {
   }
 
   function pricedShares(bet) {
+    if (bet.openingMicroshares != null) return BigInt(bet.openingMicroshares);
     return BigInt(bet.cents) * BigInt(SHARE_SCALE) / BigInt(bet.entryPriceCents);
+  }
+
+  function hasShares(bet) {
+    return bet.openingMicroshares != null || bet.entryPriceCents != null;
+  }
+
+  // Allocate integer units by largest remainder, breaking ties by stable ID.
+  function splitUnits(weights, units) {
+    const total = [...weights.values()].reduce((sum, weight) => sum + weight, BigInt(0));
+    if (!total) return new Map();
+    const parts = [...weights].map(([id, weight]) => {
+      const product = weight * BigInt(units);
+      return { id, amount: Number(product / total), remainder: product % total };
+    }).sort((a, b) => a.remainder === b.remainder ? a.id.localeCompare(b.id) : (a.remainder > b.remainder ? -1 : 1));
+    const extra = units - parts.reduce((sum, part) => sum + part.amount, 0);
+    return new Map(parts.map(({ id, amount }, i) => [id, amount + Number(i < extra)]));
+  }
+
+  function openingPlan(event) {
+    const weights = new Map(), byPerson = new Map();
+    // Include later removals when reconstructing the midnight snapshot.
+    for (const bet of [...event.bets, ...(event.removedBets || [])]) {
+      if (Date.parse(bet.at) >= ENTRY_PRICING_START ||
+          (bet.removedAt && Date.parse(bet.removedAt) < ENTRY_PRICING_START)) continue;
+      const cents = BigInt(bet.cents);
+      weights.set(bet.userId, (weights.get(bet.userId) || BigInt(0)) + cents);
+      if (!byPerson.has(bet.userId)) byPerson.set(bet.userId, new Map());
+      byPerson.get(bet.userId).set(bet.id, cents);
+    }
+    // Round once per bettor, then divide their shares across their original bets.
+    const people = splitUnits(weights, FEATURED_SHARES * SHARE_SCALE);
+    const bets = new Map();
+    for (const [id, units] of people) {
+      for (const [key, amount] of splitUnits(byPerson.get(id), units)) bets.set(key, String(amount));
+    }
+    return { people, bets };
+  }
+
+  function activateOpening(event, now) {
+    if (event.id !== FEATURED_ID || now < ENTRY_PRICING_START ||
+        Date.parse(event.closesAt) <= ENTRY_PRICING_START) return [];
+    const eligible = [...event.bets, ...(event.removedBets || [])].filter(bet =>
+      !hasShares(bet) && Date.parse(bet.at) < ENTRY_PRICING_START &&
+      (!bet.removedAt || Date.parse(bet.removedAt) >= ENTRY_PRICING_START));
+    if (!eligible.length || event.outcome) return [];
+    const { bets } = openingPlan(event);
+    for (const bet of eligible) bet.openingMicroshares = bets.get(bet.id);
+    return eligible;
   }
 
   function availableShares(event) {
     let remaining = BigInt(FEATURED_SHARES * SHARE_SCALE);
     for (const bet of event.bets) {
-      if (bet.entryPriceCents != null) remaining -= pricedShares(bet);
+      if (hasShares(bet)) remaining -= pricedShares(bet);
     }
     return remaining;
   }
@@ -92,16 +141,18 @@ const Market = (() => {
       if (showDetails) {
         entry.name = names.get(bet.userId) || 'Former member';
         entry.side = bet.side;
-        entry.cents = bet.cents;
+        if (action !== 'Allocated') entry.cents = bet.cents;
         if (bet.entryPriceCents != null) {
           entry.entryPriceCents = bet.entryPriceCents;
           entry.microshares = pricedShares(bet).toString();
         }
+        if (action !== 'Added' && bet.openingMicroshares != null) entry.microshares = bet.openingMicroshares;
       }
       entries.push(entry);
     }
     for (const bet of [...event.bets, ...(event.removedBets || [])]) {
       record(bet, bet.at, 'Added');
+      if (bet.openingMicroshares != null) record(bet, new Date(ENTRY_PRICING_START).toISOString(), 'Allocated');
       if (bet.removedAt) record(bet, bet.removedAt, 'Removed');
     }
     return entries.sort((a, b) => b.at.localeCompare(a.at));
@@ -151,12 +202,7 @@ const Market = (() => {
     if (!totalWeight || !losingPool) return;
 
     // Allocate every cent, then offset each user's positions on both sides.
-    const shares = [...winners].map(([id, shares]) => {
-      const product = shares * BigInt(losingPool);
-      return { id, cents: Number(product / totalWeight), remainder: product % totalWeight };
-    }).sort((a, b) => a.remainder === b.remainder ? a.id.localeCompare(b.id) : (a.remainder > b.remainder ? -1 : 1));
-    const remaining = losingPool - shares.reduce((sum, share) => sum + share.cents, 0);
-    shares.forEach(({ id, cents }, i) => { net[id] = (net[id] || 0) + cents + Number(i < remaining); });
+    for (const [id, cents] of splitUnits(winners, losingPool)) net[id] = (net[id] || 0) + cents;
     for (const bet of bets) {
       if (bet.side !== outcome) net[bet.userId] = (net[bet.userId] || 0) - bet.cents;
     }
@@ -165,8 +211,8 @@ const Market = (() => {
   function settlements(event) {
     if (!SIDES.includes(event.outcome)) return [];
     const net = Object.create(null);
-    allocatePool(event.bets.filter(bet => bet.entryPriceCents == null), event.outcome, net, bet => BigInt(bet.cents));
-    allocatePool(event.bets.filter(bet => bet.entryPriceCents != null), event.outcome, net, pricedShares);
+    allocatePool(event.bets.filter(bet => !hasShares(bet)), event.outcome, net, bet => BigInt(bet.cents));
+    allocatePool(event.bets.filter(hasShares), event.outcome, net, pricedShares);
 
     const ids = Object.keys(net).sort();
     const debtors = ids.filter(id => net[id] < 0);
@@ -197,11 +243,12 @@ const Market = (() => {
   }
 
   function marketSummary(event, names, organizer, now) {
+    activateOpening(event, now);
     const positions = new Map();
     for (const bet of event.bets) {
       const position = positions.get(bet.userId) || { cents: 0, microshares: BigInt(0) };
       position.cents += bet.cents;
-      if (bet.entryPriceCents != null) position.microshares += pricedShares(bet);
+      if (hasShares(bet)) position.microshares += pricedShares(bet);
       positions.set(bet.userId, position);
     }
     const pools = totals(event.bets);
@@ -213,14 +260,18 @@ const Market = (() => {
       bettorCount: positions.size
     };
     if (now >= ENTRY_PRICING_START && status(event, now) === 'open') summary.entryPrices = entryPrices(pools);
-    if (event.id === FEATURED_ID && now >= ENTRY_PRICING_START) {
+    if (event.id === FEATURED_ID && Date.parse(event.closesAt) > ENTRY_PRICING_START && now >= ENTRY_PRICING_START) {
       summary.availableMicroshares = availableShares(event).toString();
     }
+    if (event.id === FEATURED_ID && !event.outcome && now < ENTRY_PRICING_START &&
+        Date.parse(event.closesAt) > ENTRY_PRICING_START) summary.projectsOpening = true;
     const showBettors = event.showBettors !== false;
     summary.log = eventLog(event, names, showBettors || organizer);
     if (showBettors || organizer) {
+      const projections = summary.projectsOpening ? openingPlan(event).people : null;
       summary.bettors = [...positions].map(([id, position]) => ({
-        name: names.get(id), cents: position.cents, microshares: position.microshares.toString()
+        name: names.get(id), cents: position.cents, microshares: position.microshares.toString(),
+        ...(projections ? { projectedMicroshares: String(projections.get(id)) } : {})
       }))
         .filter(({ name }) => typeof name === 'string' && name.trim())
         .sort((first, second) => first.name.localeCompare(second.name));
@@ -246,8 +297,8 @@ const Market = (() => {
       }),
       events: data.events.map(event => ({
         ...marketSummary(event, names, user.admin, now),
-        myBets: event.bets.filter(bet => bet.userId === user.id).map(({ id, side, cents, at, entryPriceCents }) => ({
-          id, side, cents, at, entryPriceCents
+        myBets: event.bets.filter(bet => bet.userId === user.id).map(({ id, side, cents, at, entryPriceCents, openingMicroshares }) => ({
+          id, side, cents, at, entryPriceCents, openingMicroshares
         })),
         settlements: settlementRows(event, user, names)
       }))
@@ -271,6 +322,7 @@ const Market = (() => {
 
   function apply(data, person, action, input, now = Date.now()) {
     const event = data.events.find(item => item.id === input.eventId);
+    if (event) activateOpening(event, now);
     if (action === 'bet') {
       if (!event) throw new Error('This market is unavailable.');
       const bet = { id: input.id, side: input.side, cents: input.cents, userId: person.id, at: new Date(now).toISOString() };
@@ -350,7 +402,7 @@ const Market = (() => {
     return { outcome: event.outcome, settlements: settlementRows(event, person, names) };
   }
 
-  return { FEATURED_ID, FEATURED_SHARES, SUPPLY_CHANGED, maxStakeForShares, recordBetChange,
+  return { FEATURED_ID, FEATURED_SHARES, SUPPLY_CHANGED, maxStakeForShares, recordBetChange, activateOpening, hasShares,
     LIMIT, CATEGORIES, ENTRY_PRICING_START, ENTRY_PRICE_CHANGED, status, parseStake, betLimitsFromUnits,
     eventFields, apply, previewResolution, publicState, browse, pricedShares };
 })();

@@ -45,11 +45,12 @@ function doPost(request) {
     if (body.action === 'browse') {
       return siteResponse_({ result: withLock_(() => {
         const spreadsheet = spreadsheet_();
-        const events = readEvents_(spreadsheet, spreadsheet.getSheetByName('Events'));
+        const now = Date.now();
+        const events = readEvents_(spreadsheet, spreadsheet.getSheetByName('Events'), undefined, now);
         const users = events.some(event => event.showBettors)
           ? rows_(spreadsheet.getSheetByName('Participants'), 2).map(([id, name]) => ({ id, name }))
           : [];
-        return Market.browse(events, users);
+        return Market.browse(events, users, now);
       }) });
     }
     if (!SITE_ACTIONS.includes(body.action)) return siteResponse_({ error: 'Unknown action.' });
@@ -245,25 +246,27 @@ function marketRequest(credential, action, input) {
     const person = hasSession ? sessionUser_(properties, credential, users) : users.find(user => user.invite === credential);
     if (!person) throw new Error('Your invite code is invalid.');
     const index = spreadsheet.getSheetByName('Events');
-    const events = readEvents_(spreadsheet, index);
+    // Use one clock reading under the lock for both the snapshot and the trade.
+    const now = Date.now();
+    const events = readEvents_(spreadsheet, index, undefined, now);
     const activeIds = new Set(events.map(event => event.id));
     const archive = spreadsheet.getSheetByName('Events archive');
     const archivedEvents = archive ? readEvents_(spreadsheet, archive,
       ({ id, currency, outcome }) => !activeIds.has(id) && currency !== 'PTS' && ['YES', 'NO'].includes(outcome)) : [];
     const data = { users, events, archivedEvents };
     if (action === 'signIn') {
-      const snapshot = Market.publicState(data, person.id);
+      const snapshot = Market.publicState(data, person.id, now);
       return { token: createSession_(properties, person), snapshot };
     }
-    if (action === 'previewResolution') return Market.previewResolution(data, person, input || {});
+    if (action === 'previewResolution') return Market.previewResolution(data, person, input || {}, now);
     if (action !== 'state') {
-      const change = Market.apply(data, person, action, input || {});
+      const change = Market.apply(data, person, action, input || {}, now);
       if (change) {
         writeChange_(index, person, action, change);
         SpreadsheetApp.flush();
       }
     }
-    return Market.publicState(data, person.id);
+    return Market.publicState(data, person.id, now);
   });
 }
 
@@ -382,7 +385,7 @@ function ensureEventFields_(index, fields) {
   return eventIndexLayout_(index);
 }
 
-function readEvents_(spreadsheet, index, include = () => true) {
+function readEvents_(spreadsheet, index, include = () => true, now = Date.now()) {
   if (index.getLastRow() < 2) return [];
   const { columns, width } = eventIndexLayout_(index);
   return rows_(index, width).flatMap((row, i) => {
@@ -395,11 +398,20 @@ function readEvents_(spreadsheet, index, include = () => true) {
     const log = logColumns_(sheet);
     const additions = [];
     const removals = new Map();
+    const opening = new Map();
     const ledger = Object.create(null);
     for (const row of rows_(sheet, log.width)) {
       const [betId, at, userId, side, cents, , settlementId, state] = row;
       if (settlementId) ledger[settlementId] = state;
       if (betId) {
+        if (row[log.action - 1] === 'Allocated') {
+          const units = Math.round(row[log.shares - 1] * 1000000);
+          if (!Number.isSafeInteger(units) || units < 0 || opening.has(betId)) {
+            throw new Error('Check the opening share rows in ' + sheet.getName() + '.');
+          }
+          opening.set(betId, String(units));
+          continue;
+        }
         if (row[log.action - 1] === 'Removed') {
           removals.set(betId, asIso_(at));
           continue;
@@ -414,6 +426,7 @@ function readEvents_(spreadsheet, index, include = () => true) {
     const bets = [];
     const removedBets = [];
     for (const bet of additions) {
+      if (opening.has(bet.id)) bet.openingMicroshares = opening.get(bet.id);
       if (removals.has(bet.id)) removedBets.push({ ...bet, removedAt: removals.get(bet.id) });
       else bets.push(bet);
     }
@@ -424,12 +437,34 @@ function readEvents_(spreadsheet, index, include = () => true) {
       limits = { minBetCents: null, maxBetCents: null, invalidLimits: true };
     }
     const visibility = value('showBettors');
-    return [{
+    const event = {
       id, currency, outcome, bets, removedBets, ledger, sheet, indexRow: i + 2,
       title: value('title'), category: value('category'), closesAt: asIso_(value('closes')), rules: value('rules'),
       showBettors: visibility === undefined || visibility === '' || visibility === true, ...limits
-    }];
+    };
+    const allocated = Market.activateOpening(event, now);
+    if (allocated.length) writeOpening_(sheet, allocated);
+    return [event];
   });
+}
+
+// First request after midnight, under the same script lock as bets and reversals.
+// One batch, linked to the original bet IDs, with no extra stake or entry price.
+function writeOpening_(sheet, bets) {
+  const log = logColumns_(sheet, true);
+  const stamp = new Date(Market.ENTRY_PRICING_START).toISOString();
+  const values = bets.map(bet => {
+    const row = Array(log.width).fill('');
+    row.splice(0, 5, bet.id, stamp, bet.userId, bet.side, 0);
+    row[log.action - 1] = 'Allocated';
+    row[log.shares - 1] = Number(bet.openingMicroshares) / 1000000;
+    return row;
+  });
+  const last = sheet.getLastRow();
+  const extra = last + values.length - sheet.getMaxRows();
+  if (extra > 0) sheet.insertRowsAfter(sheet.getMaxRows(), extra);
+  sheet.getRange(last + 1, 1, values.length, log.width).setValues(values);
+  SpreadsheetApp.flush();
 }
 
 function logColumns_(sheet, initialize = false) {
@@ -450,7 +485,7 @@ function logColumns_(sheet, initialize = false) {
 }
 
 function shareChange_(bet) {
-  if (bet.entryPriceCents == null) return 0;
+  if (!Market.hasShares(bet)) return 0;
   const quantity = Number(Market.pricedShares(bet)) / 1000000;
   return bet.removedAt ? -quantity : quantity;
 }

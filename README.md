@@ -38,7 +38,7 @@ The organizer’s row has **Organizer** set to `TRUE` in column D. Use that row�
    | B10 | Maximum amount per bet. Blank uses HKD 200 on an HKD market. |
 
 3. Choose **PolySteven → Publish market draft**. When **Market published** appears, refresh the site and open the market. Betting opens as soon as the draft is published.
-4. Check the new row in **Events**. Column G lists the **Event tab**, and **Resolution rules** is the last column. The script creates the event tab and records one row for each addition or removal. Each row includes the bet ID, timestamp, participant ID, side and stake. For example, `725` represents 7.25 practice points or 7.25 units of the market’s currency.
+4. Check the new row in **Events**. Column G lists the **Event tab**, and **Resolution rules** is the last column. The script creates the event tab and records one row for each addition, opening allocation or removal. Each row includes the bet ID, timestamp, participant ID, side and stake. For example, `725` represents 7.25 practice points or 7.25 units of the market’s currency.
 
 The **Events** index holds up to 10 markets, including closed and resolved markets that are still listed. Practice points let you test the whole flow without a cash stake.
 
@@ -48,7 +48,7 @@ Open **Events** in Google Sheets and find the market by its question. Enter the 
 
 ### Choose whether visitors see bettor names, stakes and shares
 
-Visitors can see each bettor’s display name, total stake and total shares on a market by default. **Total shares** adds up Yes and No shares purchased at each bet’s entry price. Bets placed before January 1, 2027 Pacific Time count toward the stake and contribute zero shares. To change this, sign in with the organizer invite, open the market, and click **Show bettor names, stakes and shares to visitors** in **Bettors**. The toggle applies to that market. The organizer can always see the list. Markets previously set to private stay private until the organizer turns visibility on.
+Visitors can see each bettor’s display name, total stake and total shares on a market by default. **Total shares** includes both Yes and No shares. Until January 1, the featured market shows **Projected shares** based on current stakes. These estimates change as bets are added or removed. To change this, sign in with the organizer invite, open the market, and click **Show bettor names, stakes and shares to visitors** in **Bettors**. The toggle applies to that market. The organizer can always see the list. Markets previously set to private stay private until the organizer turns visibility on.
 
 ### Share pricing from January 1, 2027
 
@@ -56,7 +56,13 @@ Starting at midnight Pacific Time on January 1, 2027, new bets buy shares. The b
 
 Each side starts with a virtual stake of 100 in the market’s stake unit. The app uses those amounts and the market’s recorded Yes and No stakes to quote prices from 0.01 to 0.99 per share. The virtual stakes affect quotes only. The app records the entry price in the event tab and shows it in **My activity**.
 
-The featured girlfriend market has **100 shares total** across Yes and No from January 1, 2027 Pacific Time. The available quantity falls as people buy shares and rises when they remove bets. The bet form shows the maximum stake the current supply can cover at the quoted price. A side becomes unavailable when the remaining shares cost less than the minimum bet. Earlier stakes stay in the original pool.
+### Opening allocation for the 2027 girlfriend market
+
+At midnight Pacific on January 1, 2027 (08:00 UTC), the featured market splits **100 shares total** across Yes and No. Each person receives 100 × their active stake ÷ all active stakes. For example, HKD 200 of HKD 500 earns 40 shares. Each person's shares are divided across their original bets in proportion to the amounts, preserving each side. Rounding uses largest remainders at six decimal places so the total is exactly 100.
+
+No organizer action is needed. The first app request at or after the cutoff records one **Allocated** row per eligible bet in Sheets, effective at midnight, with zero change in stake. Bets removed before midnight are excluded. Once assigned, shares stay fixed. Removing a bet releases only its shares. No one else’s allocation changes.
+
+If there are active bets at midnight, all 100 shares are taken. If there are none, all 100 are available. Later bets can buy available shares at the quoted entry price. A side becomes unavailable when the remaining shares cost less than the minimum bet. No additional shares are issued.
 
 ### Remove a bet and review the event log
 
@@ -74,7 +80,7 @@ The private **Event log** tab combines the listed markets and shows changes in t
 4. Click **Preview settlement** and review each payer, payee and amount. Use **Change outcome** if you need to revise the selection.
 5. Click **Confirm outcome**. The site publishes the result and locks the outcome. Verify the winning side on the market page and the **Outcome** value in column F of **Events**.
 
-The app settles pre-cutover stakes in the original pool and share-priced stakes in a separate pool. Winning bets in the original pool split losing stakes by amount staked. Winning bets in the new pool split losing stakes by the number of shares bought. For example, if you hold one quarter of the winning shares, your profit is one quarter of the losing stakes in that pool. The app offsets each person’s wins and losses before preparing balances. Voided markets and pools with stakes on only one side produce no balances.
+The featured girlfriend market settles opening shares and later purchases together. Winners divide the losing stakes by their proportion of all winning shares. Other markets keep pre-cutover stakes and share-priced stakes in separate pools. Winning bets in the original pool split losing stakes by amount staked. Winning bets in the new pool split losing stakes by the number of shares bought. For example, if you hold one quarter of the winning shares, your profit is one quarter of the losing stakes in that pool. The app offsets each person’s wins and losses before preparing balances. Voided markets and pools with stakes on only one side produce no balances.
 
 ## 4. Review and record balances
 

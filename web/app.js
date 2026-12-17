@@ -279,9 +279,9 @@
   function supplyLabel(event) {
     if (event.id !== featuredMarketId) return '';
     if (event.availableMicroshares == null) {
-      return Market.status(event) === 'open' ? `<p class="supply">${Market.FEATURED_SHARES} shares available from January 1, 2027 PT</p>` : '';
+      return event.projectsOpening ? `<p class="supply">At midnight Pacific on January 1, 2027, bettors split ${Market.FEATURED_SHARES} shares in proportion to their active stakes.</p>` : '';
     }
-    return `<p class="supply">${formatShares(event.availableMicroshares)} of ${Market.FEATURED_SHARES} shares available across Yes and No</p>`;
+    return `<p class="supply">${formatShares(event.availableMicroshares)} of ${Market.FEATURED_SHARES} shares available across Yes and No${event.availableMicroshares === '0' && event.entryPrices ? '. All shares are held. New bets require someone to remove a bet.' : ''}</p>`;
   }
 
   function trades(event) {
@@ -421,17 +421,21 @@
     const items = events.flatMap(event => (event.log || []).map(entry => ({ event, entry })))
       .sort((a, b) => b.entry.at.localeCompare(a.entry.at));
     const rows = items.map(({ event, entry }) => {
-      const added = entry.action === 'Added';
+      const allocated = entry.action === 'Allocated';
+      const added = entry.action !== 'Removed';
       const sign = added ? '+' : '−';
-      const side = entry.side === 'YES' ? 'Yes' : 'No';
+      const side = entry.side ? (entry.side === 'YES' ? 'Yes ' : 'No ') : '';
+      const description = allocated ? 'received opening ' + side + 'shares' :
+        (added ? 'added' : 'removed') + ' a ' + side + 'bet';
       return `<li>
         <div class="log-description">
-          <div><strong>${html(entry.name || 'A bettor')}</strong> ${added ? 'added' : 'removed'} a ${entry.side ? side + ' ' : ''}bet</div>
+          <div><strong>${html(entry.name || 'A bettor')}</strong> ${description}</div>
           ${includeMarket ? `<a href="${eventLink(event)}">${html(event.title)}</a>` : ''}
         </div>
-        ${entry.cents != null ? `<div class="log-change">
+        ${allocated && entry.microshares != null ? `<div class="log-change"><strong class="pill-yes">+${formatShares(entry.microshares)} shares</strong></div>`
+          : entry.cents != null ? `<div class="log-change">
           <strong class="${added ? 'pill-yes' : 'pill-no'}">${sign}${amount(entry.cents, event)}</strong>
-          ${entry.microshares ? `<div class="meta">${sign}${formatShares(entry.microshares)} shares at ${amount(entry.entryPriceCents, event)}</div>` : ''}
+          ${entry.microshares ? `<div class="meta">${sign}${formatShares(entry.microshares)} shares${entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''}</div>` : ''}
         </div>` : ''}
         <time class="meta" datetime="${html(entry.at)}">${date(entry.at, true)}</time>
       </li>`;
@@ -449,7 +453,8 @@
         `<strong class="pill-${bet.side.toLowerCase()}">${bet.side === 'YES' ? 'Yes' : 'No'}</strong>`}
       <strong>${amount(bet.cents, event)}</strong></div>
       <div class="meta">${includeMarket ? (bet.side === 'YES' ? 'Yes · ' : 'No · ') : ''}${date(bet.at, true)}</div>
-      ${bet.entryPriceCents ? `<div class="meta">${shareQuantity(bet)} shares at ${amount(bet.entryPriceCents, event)} each</div>` : ''}
+      ${bet.openingMicroshares != null ? `<div class="meta">${shareQuantity(bet)} opening shares</div>`
+        : bet.entryPriceCents ? `<div class="meta">${shareQuantity(bet)} shares at ${amount(bet.entryPriceCents, event)} each</div>` : ''}
       ${Market.status(event) === 'open' ? `<button type="button" class="button quiet" data-remove-bet="${html(bet.id)}" data-event="${html(event.id)}">Remove bet</button>` : ''}
       </li>`).join('')}</ul>`;
   }
@@ -490,11 +495,12 @@
     return `<section class="panel" aria-labelledby="bettors-heading">
       <h2 id="bettors-heading">Bettors</h2>
       ${bettors.length ? `<table class="bettor-totals" aria-labelledby="bettors-heading">
-        <thead><tr><th scope="col">Name</th><th scope="col">Total stake</th><th scope="col">Total shares</th></tr></thead>
-        <tbody>${bettors.map(({ name, cents, microshares }) => `<tr>
+        <thead><tr><th scope="col">Name</th><th scope="col">Total stake</th><th scope="col">${event.projectsOpening ? 'Projected shares' : 'Total shares'}</th></tr></thead>
+        <tbody>${bettors.map(({ name, cents, microshares, projectedMicroshares }) => `<tr>
           <th scope="row">${html(name)}</th><td>${amount(cents, event)}</td>
-          <td>${microshares == null ? '—' : html(formatShares(microshares))}</td>
-        </tr>`).join('')}</tbody></table>` :
+          <td>${microshares == null ? '—' : html(formatShares(projectedMicroshares ?? microshares))}</td>
+        </tr>`).join('')}</tbody></table>
+        ${event.projectsOpening ? '<p class="muted">These estimates change with each bet until midnight Pacific on January 1, 2027.</p>' : ''}` :
         '<p class="muted">No bettors yet.</p>'}
       ${organizer ? `<div class="bettor-visibility">
         <p class="muted">${visible ? 'Visitors can see names, stakes and shares.' : 'The public list is hidden.'}</p>
@@ -525,7 +531,9 @@
           ${state === 'open' ? trades(event) + `<p class="muted">${event.entryPrices
             ? 'The entry price determines how many shares you get. Payouts depend on your winning shares and the final share-priced pool.'
             : 'The percentages show how the pool is split. The final payout depends on the pool at closing.'}</p>` : ''}
-          ${state === 'open' && !event.entryPrices && Date.parse(event.closesAt) > Market.ENTRY_PRICING_START
+          ${state === 'open' && event.id === featuredMarketId && (event.projectsOpening || event.entryPrices)
+            ? '<p class="muted">Each bet keeps its Yes or No side. All winning shares split the losing stakes in one pool.</p>' : ''}
+          ${state === 'open' && event.id !== featuredMarketId && !event.entryPrices && Date.parse(event.closesAt) > Market.ENTRY_PRICING_START
             ? '<p class="muted">From January 1, 2027 Pacific Time, new bets buy shares in a separate pool. Bets placed before then settle under the current rules.</p>' : ''}
           ${supplyLabel(event)}
           ${state === 'open' && limits ? `<p class="muted">${html(limits)}</p>` : ''}
@@ -603,7 +611,7 @@
   function confirmRemoval(event, id) {
     const bet = event?.myBets?.find(item => item.id === id);
     if (!bet || Market.status(event) !== 'open') return;
-    const shares = bet.entryPriceCents ? ` and release ${shareQuantity(bet)} shares` : '';
+    const shares = Market.hasShares(bet) ? ` and release ${shareQuantity(bet)} shares` : '';
     showModal('Remove bet?', `<form class="form" id="remove-bet">
       <p>${html(event.title)}</p>
       <p>This will remove your ${amount(bet.cents, event)} ${bet.side === 'YES' ? 'Yes' : 'No'} bet${shares}. The removal will appear in the event log.</p>
@@ -633,6 +641,7 @@
         ${Number.isFinite(capacity) ? `<p class="form-note">Available at this price · up to ${amount(Math.min(capacity, event.maxBetCents ?? Infinity), event)}</p>` : ''}
         ${entryPriceCents ? `<p class="form-note">${amount(entryPriceCents, event)} per share · <output id="bet-shares"></output></p>
           <p class="form-note muted">Your share count is locked when the bet is accepted. Winnings depend on the final share-priced pool.</p>` :
+          event.projectsOpening ? supplyLabel(event) :
           '<p class="form-note muted">Your stake is recorded now. Balances are calculated after the outcome is confirmed.</p>'}
         <p class="form-error" role="alert"></p><button class="button primary" type="submit">Place bet</button></form>`);
     const form = el('bet-form');
