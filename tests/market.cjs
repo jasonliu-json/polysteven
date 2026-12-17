@@ -166,6 +166,24 @@ assert.deepEqual(sidesFor(), ['YES']);
 const otherSide = {...mixed.bets[0],id:'opposite-side-bet',side:'NO'};
 mixed.bets.unshift(otherSide);
 assert.deepEqual(sidesFor(), ['YES','NO']);
+const across = Market.bettorLists(Market.browse([mixed],users,cutover-1).events[0]);
+assert.equal(across.byStake,false);
+assert.deepEqual(across.lists.map(l=>l.side),['YES','NO']);
+assert.deepEqual(across.lists.map(l=>l.percent),[48.4,51.6]);
+assert.deepEqual(across.lists[0].entries.map(row=>row.percent),[32.3,16.1]);
+assert.deepEqual(across.lists[1].entries.map(row=>row.percent),[24.2,19.4,8.1]);
+assert.deepEqual(across.lists.map(l=>l.entries.find(row=>row.name===users[1].name).cents),[20000,12000]);
+const unpriced = Market.bettorLists(Market.browse([{...mixed,id:'uncapped'}],users,cutover-1).events[0]);
+assert.equal(unpriced.byStake,true);
+assert.deepEqual(unpriced.lists,across.lists);
+const rounded = Market.bettorLists({availableMicroshares:'0',bettors:[
+  {name:'Alex',holdings:[{side:'YES',cents:10000,microshares:'33330000'}]},
+  {name:'Jamie',holdings:[{side:'YES',cents:3000,microshares:'33340000'}]},
+  {name:'Sam',holdings:[{side:'YES',cents:1000,microshares:'33330000'}]}
+]});
+assert.deepEqual(rounded.lists[0].entries.map(row=>row.name),['Jamie','Alex','Sam']);
+assert.equal(rounded.lists[0].percent,100);
+assert.equal(rounded.lists[1].entries.length,0);
 Market.recordBetChange(mixed,{...otherSide,removedAt:new Date(cutover-1).toISOString()});
 assert.deepEqual(sidesFor(), ['YES']);
 const projected = summary(cutover-1);
@@ -192,6 +210,7 @@ assert.ok(Market.browse([{...reread(),showBettors:false}],users,cutover).events[
 transact(users[1],'removeBet',stakes[0],cutover+50003);
 const released=summary(cutover+50004);
 assert.equal(released.availableMicroshares,'24000000');
+assert.deepEqual(Market.bettorLists(released).lists.map(l=>l.percent),[36,40]);
 assert.equal(released.log[0].microshares,'24000000');
 assert.equal(openingSheet.getRange(14,13).getValues()[0][0],-24);
 assert.equal(released.bettors.find(b=>b.name===users[1].name).microshares,'16000000');

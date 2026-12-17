@@ -152,14 +152,25 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .list-title { display: flex; gap: 14px; justify-content: space-between; align-items: baseline; }
 .balance-amount { flex-shrink: 0; white-space: nowrap; }
 .list-title a:hover { color: var(--mint); }
-.bettor-totals { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.bettor-totals th, .bettor-totals td { padding: 11px 0 11px 10px; text-align: right; overflow-wrap: anywhere; }
-.bettor-totals th:first-child { padding-left: 0; text-align: left; }
-.bettor-totals thead th { color: var(--muted); font-size: .85rem; font-weight: 500; }
-.bettor-totals tbody tr { border-top: 1px solid var(--line); }
-.bettor-totals tbody th { font-weight: 500; }
-.bettor-totals :is(th:nth-child(2), .bettor-side) { text-align: center; overflow-wrap: normal; }
-.bettor-side strong { white-space: nowrap; }
+.log-shares { font-size: .85rem; }
+.bettors { container-type: inline-size; min-width: 0; }
+.bettor-basis { font-size: .87rem; }
+.bettor-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 16px; font-variant-numeric: tabular-nums; }
+.bettor-column:first-child { padding-right: 18px; }
+.bettor-column + .bettor-column { border-left: 1px solid var(--line); padding-left: 18px; }
+.bettor-column h3 { display: flex; justify-content: space-between; gap: 4px; align-items: center; font-size: 1rem; padding-bottom: 9px; }
+.bettor-column ol { margin: 0; padding: 0; list-style: none; }
+.bettor-column li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 11px 0; border-top: 1px solid var(--line); line-height: 1.35; }
+.bettor-column li:last-child { padding-bottom: 0; }
+.bettor-name { font-weight: 500; overflow-wrap: anywhere; }
+.bettor-stake { grid-column: 1 / -1; color: var(--muted); font-size: .83rem; overflow-wrap: anywhere; }
+.bettor-column p { font-size: .87rem; border-top: 1px solid var(--line); padding-top: 11px; }
+@container (max-width: 430px) {
+  .bettor-column:first-child { padding-right: 10px; }
+  .bettor-column + .bettor-column { padding-left: 10px; }
+  .bettor-column li { grid-template-columns: minmax(0, 1fr); font-size: .92rem; }
+  .bettor-column h3 { flex-wrap: wrap; }
+}
 .bettor-visibility { margin-top: 14px; }
 .bettor-visibility .button[aria-pressed="true"] { border-color: var(--mint); }
 .list .meta { color: var(--muted); font-size: .85rem; }
@@ -195,9 +206,6 @@ textarea.field { resize: vertical; min-height: 85px; }
   .chart { padding-inline: 18px; }
 }
 @media (max-width: 640px) {
-  .bettor-totals { font-size: .86rem; }
-  .bettor-totals :is(th, td):not(:first-child) { padding-left: 6px; }
-  .bettor-totals thead th { font-size: .78rem; }
   .event-log li { flex-wrap: wrap; gap: 4px 10px; align-items: start; }
   .log-change { max-width: 50%; overflow-wrap: anywhere; }
   .event-log time { width: 100%; text-align: left; }

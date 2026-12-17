@@ -428,7 +428,8 @@
       const allocated = entry.action === 'Allocated';
       const added = entry.action !== 'Removed';
       const sign = added ? '+' : '−';
-      const side = entry.side ? (entry.side === 'YES' ? 'Yes ' : 'No ') : '';
+      const color = entry.side === 'YES' ? 'pill-yes' : entry.side === 'NO' ? 'pill-no' : '';
+      const side = color ? `<strong class="${color}">${entry.side === 'YES' ? 'Yes' : 'No'}</strong> ` : '';
       const description = allocated ? 'received opening ' + side + 'shares' :
         (added ? 'added' : 'removed') + ' a ' + side + 'bet';
       return `<li>
@@ -436,10 +437,10 @@
           <div><strong>${html(entry.name || 'A bettor')}</strong> ${description}</div>
           ${includeMarket ? `<a href="${eventLink(event)}">${html(event.title)}</a>` : ''}
         </div>
-        ${allocated && entry.microshares != null ? `<div class="log-change"><strong class="pill-yes">+${formatShares(entry.microshares)} shares</strong></div>`
+        ${allocated && entry.microshares != null ? `<div class="log-change"><strong class="${color}">+${formatShares(entry.microshares)} shares</strong></div>`
           : entry.cents != null ? `<div class="log-change">
-          <strong class="${added ? 'pill-yes' : 'pill-no'}">${sign}${amount(entry.cents, event)}</strong>
-          ${entry.microshares ? `<div class="meta">${sign}${formatShares(entry.microshares)} shares${entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''}</div>` : ''}
+          <strong class="${color}">${sign}${amount(entry.cents, event)}</strong>
+          ${entry.microshares ? `<div class="log-shares ${color}">${sign}${formatShares(entry.microshares)} shares${entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''}</div>` : ''}
         </div>` : ''}
         <time class="meta" datetime="${html(entry.at)}">${date(entry.at, true)}</time>
       </li>`;
@@ -494,21 +495,29 @@
 
   function bettorPanel(event, organizer) {
     if (!organizer && !event.bettors) return '';
-    const bettors = event.bettors || [];
     const visible = event.showBettors === true;
-    return `<section class="panel" aria-labelledby="bettors-heading">
+    const { lists, byStake } = Market.bettorLists(event);
+    const basis = event.projectsOpening ? 'Projected ownership of all 100 shares at midnight PST on January 1, 2027.'
+      : byStake ? 'Share of total stake. No shares have been issued yet.'
+      : event.availableMicroshares != null ? 'Ownership of all 100 shares, including any still available.'
+      : 'Ownership as a percentage of all issued shares.';
+    const columns = lists.map(({ side, percent, entries }) => {
+      const yes = side === 'YES';
+      const label = yes ? 'Yes' : 'No';
+      const color = yes ? 'pill-yes' : 'pill-no';
+      return `<section class="bettor-column" aria-label="${label} bettors">
+        <h3 class="${color}"><span>${label}</span><span>${percent}%</span></h3>
+        ${entries.length ? `<ol>${entries.map(row => `<li>
+          <span class="bettor-name">${html(row.name)}</span>
+          <strong class="${color}">${row.percent}%</strong>
+          <span class="bettor-stake">${amount(row.cents, event)}</span>
+        </li>`).join('')}</ol>` : `<p class="muted">No bets yet.</p>`}
+      </section>`;
+    }).join('');
+    return `<section class="panel bettors" aria-labelledby="bettors-heading">
       <h2 id="bettors-heading">Bettors</h2>
-      ${bettors.length ? `<table class="bettor-totals" aria-labelledby="bettors-heading">
-        <thead><tr><th scope="col">Name</th><th scope="col">Side</th><th scope="col">Total stake</th><th scope="col">${event.projectsOpening ? 'Projected shares' : 'Total shares'}</th></tr></thead>
-        <tbody>${bettors.map(({ name, sides, cents, microshares, projectedMicroshares }) => `<tr>
-          <th scope="row">${html(name)}</th>
-          <td class="bettor-side">${(sides || []).map(side => side === 'YES'
-            ? '<strong class="pill-yes">Yes</strong>' : '<strong class="pill-no">No</strong>').join(' / ') || '—'}</td>
-          <td>${amount(cents, event)}</td>
-          <td>${microshares == null ? '—' : html(formatShares(projectedMicroshares ?? microshares))}</td>
-        </tr>`).join('')}</tbody></table>
-        ${event.projectsOpening ? '<p class="muted">These estimates change with each bet until midnight PST on January 1, 2027.</p>' : ''}` :
-        '<p class="muted">No bettors yet.</p>'}
+      <p class="muted bettor-basis">${basis}</p>
+      <div class="bettor-columns">${columns}</div>
       ${organizer ? `<div class="bettor-visibility">
         <p class="muted">${visible ? 'Visitors can see names, sides, stakes and shares.' : 'The public list is hidden.'}</p>
         <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names, sides, stakes and shares to visitors</button>

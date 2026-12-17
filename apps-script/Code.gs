@@ -586,12 +586,22 @@ function prepareLogView_(book) {
   const sheet = makeTab_(book, 'Event log', headings);
   if (!sheet.getRange('A2').isBlank()) return sheet;
   sheet.getRange('A2').setFormula(logViewFormula_());
+  styleLogSides_(sheet);
   sheet.getRange('A1:J1').setBackground('#1c393c').setFontColor('#ffffff');
   sheet.setColumnWidth(1,215).setColumnWidth(2,330).setColumnWidth(4,140).setColumnWidth(10,280);
   sheet.setColumnWidths(7,3,130);
   sheet.getRange('G2:G').setNumberFormat('0.00');
   sheet.getRange('I2:I').setNumberFormat('0.00');
   return sheet;
+}
+
+// Match the site’s side colors while keeping text readable on a light sheet.
+function styleLogSides_(sheet) {
+  const range = sheet.getRange('E2:E');
+  const rules = [['YES', '#243d32', '#a4f1bb'], ['NO', '#3a2b32', '#f4aab0']].map(([side, bg, fg]) =>
+    SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(side).setBackground(bg)
+      .setFontColor(fg).setBold(true).setRanges([range]).build());
+  sheet.setConditionalFormatRules([...rules, ...sheet.getConditionalFormatRules()]);
 }
 
 // Normalize legacy UTC and new PST rows before sorting, retaining milliseconds for ordering.

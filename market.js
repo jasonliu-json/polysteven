@@ -244,12 +244,20 @@ const Market = (() => {
 
   function marketSummary(event, names, organizer, now) {
     activateOpening(event, now);
+    const projectsOpening = event.id === FEATURED_ID && !event.outcome && now < ENTRY_PRICING_START &&
+      Date.parse(event.closesAt) > ENTRY_PRICING_START;
+    const showBettors = event.showBettors !== false;
+    const projections = projectsOpening && (showBettors || organizer) ? openingPlan(event) : null;
     const positions = new Map();
     for (const bet of event.bets) {
-      const position = positions.get(bet.userId) || { cents: 0, microshares: BigInt(0), sides: new Set() };
-      position.sides.add(bet.side);
+      const position = positions.get(bet.userId) || { cents: 0, microshares: BigInt(0), sides: new Map() };
+      const holding = position.sides.get(bet.side) || { cents: 0, microshares: BigInt(0) };
+      const units = hasShares(bet) ? pricedShares(bet) : BigInt(0);
+      holding.cents += bet.cents;
+      holding.microshares += projections ? BigInt(projections.bets.get(bet.id) || 0) : units;
+      position.sides.set(bet.side, holding);
       position.cents += bet.cents;
-      if (hasShares(bet)) position.microshares += pricedShares(bet);
+      position.microshares += units;
       positions.set(bet.userId, position);
     }
     const pools = totals(event.bets);
@@ -264,22 +272,44 @@ const Market = (() => {
     if (event.id === FEATURED_ID && Date.parse(event.closesAt) > ENTRY_PRICING_START && now >= ENTRY_PRICING_START) {
       summary.availableMicroshares = availableShares(event).toString();
     }
-    if (event.id === FEATURED_ID && !event.outcome && now < ENTRY_PRICING_START &&
-        Date.parse(event.closesAt) > ENTRY_PRICING_START) summary.projectsOpening = true;
-    const showBettors = event.showBettors !== false;
+    if (projectsOpening) summary.projectsOpening = true;
     summary.log = eventLog(event, names, showBettors || organizer);
     if (showBettors || organizer) {
-      const projections = summary.projectsOpening ? openingPlan(event).people : null;
       summary.bettors = [...positions].map(([id, position]) => ({
-        name: names.get(id), sides: SIDES.filter(side => position.sides.has(side)),
+        name: names.get(id) || 'Former member', sides: SIDES.filter(side => position.sides.has(side)),
+        holdings: [...position.sides].map(([side, holding]) => ({
+          side, cents: holding.cents, microshares: holding.microshares.toString()
+        })),
         cents: position.cents, microshares: position.microshares.toString(),
-        ...(projections ? { projectedMicroshares: String(projections.get(id)) } : {})
+        ...(projections ? { projectedMicroshares: String(projections.people.get(id)) } : {})
       }))
         .filter(({ name }) => typeof name === 'string' && name.trim())
         .sort((first, second) => first.name.localeCompare(second.name));
     }
     if (organizer) summary.showBettors = showBettors;
     return summary;
+  }
+
+  // Compare exact quantities before rounding. Both columns use the same denominator.
+  function bettorLists(event) {
+    const rows = (event.bettors || []).flatMap(bettor =>
+      (bettor.holdings || []).map(holding => ({ ...holding, name: bettor.name })));
+    const issued = rows.reduce((sum, row) => sum + BigInt(row.microshares), BigInt(0));
+    const fixed = event.projectsOpening || event.availableMicroshares != null;
+    const byStake = !fixed && !issued;
+    const weight = row => BigInt(byStake ? row.cents : row.microshares);
+    const total = fixed ? BigInt(FEATURED_SHARES * SHARE_SCALE) :
+      byStake ? BigInt(event.pools.YES + event.pools.NO) : issued;
+    const percent = units => total ? Number((units * BigInt(1000) + total / BigInt(2)) / total) / 10 : 0;
+    const lists = SIDES.map(side => {
+      const entries = rows.filter(row => row.side === side)
+        .sort((a, b) => weight(a) === weight(b) ? a.name.localeCompare(b.name) : weight(a) > weight(b) ? -1 : 1);
+      return {
+        side, percent: percent(entries.reduce((sum, row) => sum + weight(row), BigInt(0))),
+        entries: entries.map(row => ({ name: row.name, cents: row.cents, percent: percent(weight(row)) }))
+      };
+    });
+    return { byStake, lists };
   }
 
   function browse(events, users = [], now = Date.now()) {
@@ -404,7 +434,7 @@ const Market = (() => {
     return { outcome: event.outcome, settlements: settlementRows(event, person, names) };
   }
 
-  return { FEATURED_ID, FEATURED_SHARES, SUPPLY_CHANGED, maxStakeForShares, recordBetChange, activateOpening, hasShares,
+  return { FEATURED_ID, FEATURED_SHARES, SUPPLY_CHANGED, maxStakeForShares, recordBetChange, activateOpening, hasShares, bettorLists,
     LIMIT, CATEGORIES, ENTRY_PRICING_START, ENTRY_PRICE_CHANGED, status, parseStake, betLimitsFromUnits,
     eventFields, apply, previewResolution, publicState, browse, pricedShares };
 })();

@@ -165,14 +165,25 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .list-title { display: flex; gap: 14px; justify-content: space-between; align-items: baseline; }
 .balance-amount { flex-shrink: 0; white-space: nowrap; }
 .list-title a:hover { color: var(--mint); }
-.bettor-totals { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.bettor-totals th, .bettor-totals td { padding: 11px 0 11px 10px; text-align: right; overflow-wrap: anywhere; }
-.bettor-totals th:first-child { padding-left: 0; text-align: left; }
-.bettor-totals thead th { color: var(--muted); font-size: .85rem; font-weight: 500; }
-.bettor-totals tbody tr { border-top: 1px solid var(--line); }
-.bettor-totals tbody th { font-weight: 500; }
-.bettor-totals :is(th:nth-child(2), .bettor-side) { text-align: center; overflow-wrap: normal; }
-.bettor-side strong { white-space: nowrap; }
+.log-shares { font-size: .85rem; }
+.bettors { container-type: inline-size; min-width: 0; }
+.bettor-basis { font-size: .87rem; }
+.bettor-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 16px; font-variant-numeric: tabular-nums; }
+.bettor-column:first-child { padding-right: 18px; }
+.bettor-column + .bettor-column { border-left: 1px solid var(--line); padding-left: 18px; }
+.bettor-column h3 { display: flex; justify-content: space-between; gap: 4px; align-items: center; font-size: 1rem; padding-bottom: 9px; }
+.bettor-column ol { margin: 0; padding: 0; list-style: none; }
+.bettor-column li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 11px 0; border-top: 1px solid var(--line); line-height: 1.35; }
+.bettor-column li:last-child { padding-bottom: 0; }
+.bettor-name { font-weight: 500; overflow-wrap: anywhere; }
+.bettor-stake { grid-column: 1 / -1; color: var(--muted); font-size: .83rem; overflow-wrap: anywhere; }
+.bettor-column p { font-size: .87rem; border-top: 1px solid var(--line); padding-top: 11px; }
+@container (max-width: 430px) {
+  .bettor-column:first-child { padding-right: 10px; }
+  .bettor-column + .bettor-column { padding-left: 10px; }
+  .bettor-column li { grid-template-columns: minmax(0, 1fr); font-size: .92rem; }
+  .bettor-column h3 { flex-wrap: wrap; }
+}
 .bettor-visibility { margin-top: 14px; }
 .bettor-visibility .button[aria-pressed="true"] { border-color: var(--mint); }
 .list .meta { color: var(--muted); font-size: .85rem; }
@@ -208,9 +219,6 @@ textarea.field { resize: vertical; min-height: 85px; }
   .chart { padding-inline: 18px; }
 }
 @media (max-width: 640px) {
-  .bettor-totals { font-size: .86rem; }
-  .bettor-totals :is(th, td):not(:first-child) { padding-left: 6px; }
-  .bettor-totals thead th { font-size: .78rem; }
   .event-log li { flex-wrap: wrap; gap: 4px 10px; align-items: start; }
   .log-change { max-width: 50%; overflow-wrap: anywhere; }
   .event-log time { width: 100%; text-align: left; }
@@ -504,12 +512,20 @@ const Market = (() => {
 
   function marketSummary(event, names, organizer, now) {
     activateOpening(event, now);
+    const projectsOpening = event.id === FEATURED_ID && !event.outcome && now < ENTRY_PRICING_START &&
+      Date.parse(event.closesAt) > ENTRY_PRICING_START;
+    const showBettors = event.showBettors !== false;
+    const projections = projectsOpening && (showBettors || organizer) ? openingPlan(event) : null;
     const positions = new Map();
     for (const bet of event.bets) {
-      const position = positions.get(bet.userId) || { cents: 0, microshares: BigInt(0), sides: new Set() };
-      position.sides.add(bet.side);
+      const position = positions.get(bet.userId) || { cents: 0, microshares: BigInt(0), sides: new Map() };
+      const holding = position.sides.get(bet.side) || { cents: 0, microshares: BigInt(0) };
+      const units = hasShares(bet) ? pricedShares(bet) : BigInt(0);
+      holding.cents += bet.cents;
+      holding.microshares += projections ? BigInt(projections.bets.get(bet.id) || 0) : units;
+      position.sides.set(bet.side, holding);
       position.cents += bet.cents;
-      if (hasShares(bet)) position.microshares += pricedShares(bet);
+      position.microshares += units;
       positions.set(bet.userId, position);
     }
     const pools = totals(event.bets);
@@ -524,22 +540,44 @@ const Market = (() => {
     if (event.id === FEATURED_ID && Date.parse(event.closesAt) > ENTRY_PRICING_START && now >= ENTRY_PRICING_START) {
       summary.availableMicroshares = availableShares(event).toString();
     }
-    if (event.id === FEATURED_ID && !event.outcome && now < ENTRY_PRICING_START &&
-        Date.parse(event.closesAt) > ENTRY_PRICING_START) summary.projectsOpening = true;
-    const showBettors = event.showBettors !== false;
+    if (projectsOpening) summary.projectsOpening = true;
     summary.log = eventLog(event, names, showBettors || organizer);
     if (showBettors || organizer) {
-      const projections = summary.projectsOpening ? openingPlan(event).people : null;
       summary.bettors = [...positions].map(([id, position]) => ({
-        name: names.get(id), sides: SIDES.filter(side => position.sides.has(side)),
+        name: names.get(id) || 'Former member', sides: SIDES.filter(side => position.sides.has(side)),
+        holdings: [...position.sides].map(([side, holding]) => ({
+          side, cents: holding.cents, microshares: holding.microshares.toString()
+        })),
         cents: position.cents, microshares: position.microshares.toString(),
-        ...(projections ? { projectedMicroshares: String(projections.get(id)) } : {})
+        ...(projections ? { projectedMicroshares: String(projections.people.get(id)) } : {})
       }))
         .filter(({ name }) => typeof name === 'string' && name.trim())
         .sort((first, second) => first.name.localeCompare(second.name));
     }
     if (organizer) summary.showBettors = showBettors;
     return summary;
+  }
+
+  // Compare exact quantities before rounding. Both columns use the same denominator.
+  function bettorLists(event) {
+    const rows = (event.bettors || []).flatMap(bettor =>
+      (bettor.holdings || []).map(holding => ({ ...holding, name: bettor.name })));
+    const issued = rows.reduce((sum, row) => sum + BigInt(row.microshares), BigInt(0));
+    const fixed = event.projectsOpening || event.availableMicroshares != null;
+    const byStake = !fixed && !issued;
+    const weight = row => BigInt(byStake ? row.cents : row.microshares);
+    const total = fixed ? BigInt(FEATURED_SHARES * SHARE_SCALE) :
+      byStake ? BigInt(event.pools.YES + event.pools.NO) : issued;
+    const percent = units => total ? Number((units * BigInt(1000) + total / BigInt(2)) / total) / 10 : 0;
+    const lists = SIDES.map(side => {
+      const entries = rows.filter(row => row.side === side)
+        .sort((a, b) => weight(a) === weight(b) ? a.name.localeCompare(b.name) : weight(a) > weight(b) ? -1 : 1);
+      return {
+        side, percent: percent(entries.reduce((sum, row) => sum + weight(row), BigInt(0))),
+        entries: entries.map(row => ({ name: row.name, cents: row.cents, percent: percent(weight(row)) }))
+      };
+    });
+    return { byStake, lists };
   }
 
   function browse(events, users = [], now = Date.now()) {
@@ -664,7 +702,7 @@ const Market = (() => {
     return { outcome: event.outcome, settlements: settlementRows(event, person, names) };
   }
 
-  return { FEATURED_ID, FEATURED_SHARES, SUPPLY_CHANGED, maxStakeForShares, recordBetChange, activateOpening, hasShares,
+  return { FEATURED_ID, FEATURED_SHARES, SUPPLY_CHANGED, maxStakeForShares, recordBetChange, activateOpening, hasShares, bettorLists,
     LIMIT, CATEGORIES, ENTRY_PRICING_START, ENTRY_PRICE_CHANGED, status, parseStake, betLimitsFromUnits,
     eventFields, apply, previewResolution, publicState, browse, pricedShares };
 })();
@@ -1100,7 +1138,8 @@ const Market = (() => {
       const allocated = entry.action === 'Allocated';
       const added = entry.action !== 'Removed';
       const sign = added ? '+' : '−';
-      const side = entry.side ? (entry.side === 'YES' ? 'Yes ' : 'No ') : '';
+      const color = entry.side === 'YES' ? 'pill-yes' : entry.side === 'NO' ? 'pill-no' : '';
+      const side = color ? `<strong class="${color}">${entry.side === 'YES' ? 'Yes' : 'No'}</strong> ` : '';
       const description = allocated ? 'received opening ' + side + 'shares' :
         (added ? 'added' : 'removed') + ' a ' + side + 'bet';
       return `<li>
@@ -1108,10 +1147,10 @@ const Market = (() => {
           <div><strong>${html(entry.name || 'A bettor')}</strong> ${description}</div>
           ${includeMarket ? `<a href="${eventLink(event)}">${html(event.title)}</a>` : ''}
         </div>
-        ${allocated && entry.microshares != null ? `<div class="log-change"><strong class="pill-yes">+${formatShares(entry.microshares)} shares</strong></div>`
+        ${allocated && entry.microshares != null ? `<div class="log-change"><strong class="${color}">+${formatShares(entry.microshares)} shares</strong></div>`
           : entry.cents != null ? `<div class="log-change">
-          <strong class="${added ? 'pill-yes' : 'pill-no'}">${sign}${amount(entry.cents, event)}</strong>
-          ${entry.microshares ? `<div class="meta">${sign}${formatShares(entry.microshares)} shares${entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''}</div>` : ''}
+          <strong class="${color}">${sign}${amount(entry.cents, event)}</strong>
+          ${entry.microshares ? `<div class="log-shares ${color}">${sign}${formatShares(entry.microshares)} shares${entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''}</div>` : ''}
         </div>` : ''}
         <time class="meta" datetime="${html(entry.at)}">${date(entry.at, true)}</time>
       </li>`;
@@ -1166,21 +1205,29 @@ const Market = (() => {
 
   function bettorPanel(event, organizer) {
     if (!organizer && !event.bettors) return '';
-    const bettors = event.bettors || [];
     const visible = event.showBettors === true;
-    return `<section class="panel" aria-labelledby="bettors-heading">
+    const { lists, byStake } = Market.bettorLists(event);
+    const basis = event.projectsOpening ? 'Projected ownership of all 100 shares at midnight PST on January 1, 2027.'
+      : byStake ? 'Share of total stake. No shares have been issued yet.'
+      : event.availableMicroshares != null ? 'Ownership of all 100 shares, including any still available.'
+      : 'Ownership as a percentage of all issued shares.';
+    const columns = lists.map(({ side, percent, entries }) => {
+      const yes = side === 'YES';
+      const label = yes ? 'Yes' : 'No';
+      const color = yes ? 'pill-yes' : 'pill-no';
+      return `<section class="bettor-column" aria-label="${label} bettors">
+        <h3 class="${color}"><span>${label}</span><span>${percent}%</span></h3>
+        ${entries.length ? `<ol>${entries.map(row => `<li>
+          <span class="bettor-name">${html(row.name)}</span>
+          <strong class="${color}">${row.percent}%</strong>
+          <span class="bettor-stake">${amount(row.cents, event)}</span>
+        </li>`).join('')}</ol>` : `<p class="muted">No bets yet.</p>`}
+      </section>`;
+    }).join('');
+    return `<section class="panel bettors" aria-labelledby="bettors-heading">
       <h2 id="bettors-heading">Bettors</h2>
-      ${bettors.length ? `<table class="bettor-totals" aria-labelledby="bettors-heading">
-        <thead><tr><th scope="col">Name</th><th scope="col">Side</th><th scope="col">Total stake</th><th scope="col">${event.projectsOpening ? 'Projected shares' : 'Total shares'}</th></tr></thead>
-        <tbody>${bettors.map(({ name, sides, cents, microshares, projectedMicroshares }) => `<tr>
-          <th scope="row">${html(name)}</th>
-          <td class="bettor-side">${(sides || []).map(side => side === 'YES'
-            ? '<strong class="pill-yes">Yes</strong>' : '<strong class="pill-no">No</strong>').join(' / ') || '—'}</td>
-          <td>${amount(cents, event)}</td>
-          <td>${microshares == null ? '—' : html(formatShares(projectedMicroshares ?? microshares))}</td>
-        </tr>`).join('')}</tbody></table>
-        ${event.projectsOpening ? '<p class="muted">These estimates change with each bet until midnight PST on January 1, 2027.</p>' : ''}` :
-        '<p class="muted">No bettors yet.</p>'}
+      <p class="muted bettor-basis">${basis}</p>
+      <div class="bettor-columns">${columns}</div>
       ${organizer ? `<div class="bettor-visibility">
         <p class="muted">${visible ? 'Visitors can see names, sides, stakes and shares.' : 'The public list is hidden.'}</p>
         <button type="button" class="button" aria-pressed="${visible}" data-bettor-visibility="${html(event.id)}">Show bettor names, sides, stakes and shares to visitors</button>
