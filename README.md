@@ -98,7 +98,7 @@ The featured girlfriend market settles opening shares and later purchases togeth
 
 ### Manage email subscriptions
 
-On a market page, enter an email address under **Email updates** and click **Subscribe**. After the save succeeds, the panel shows **Subscribed** and **Unsubscribe**. Unsubscribing removes the address for this market. Each market has a separate list.
+On a market page, enter an email address under **Email updates** and click **Subscribe**. After the save succeeds, the panel shows **Subscribed** beside your email address and an **Unsubscribe** button. Unsubscribing removes the address for this market. Each market has a separate list.
 
 Members can manage subscriptions made while signed in from any device using the same account. Guest subscriptions are tied to the browser that created them. Clearing site data removes guest access to that subscription. The organizer can remove its row if needed.
 

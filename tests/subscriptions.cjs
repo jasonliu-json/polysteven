@@ -11,7 +11,7 @@ const events = [['a', 'First event'], ['b', 'Second event']];
 const sheet = {
   getLastRow: () => rows.length + 1,
   getRange: (row, col, height, width) => {
-    assert.equal(width, 2, 'status reads should not access email addresses');
+    assert.ok(width === 2 || width === 3);
     return { getValues: () => rows.map(r => r.slice(0, width)) };
   },
   appendRow: row => rows.push(row),
@@ -25,27 +25,36 @@ const guestKey = 'a'.repeat(32);
 const alice = { id: 'alice' }, bob = { id: 'bob' };
 const form = { eventId: 'a', email: 'test+one@example.invalid', subscribe: true };
 const submit = (user, options) => app.setSubscription_(book, user, { ...form, ...options });
-const status = (user, key) => Array.from(app.subscriptionIds_(book, user, { guestKey: key }));
+const state = (user, key) => JSON.parse(JSON.stringify(app.subscriptionState_(book, user, { guestKey: key })));
+const status = (user, key) => state(user, key).subscriptions;
 assert.throws(() => submit(null), /Invalid subscription/);
 assert.throws(() => submit(alice, { eventId: 'missing' }), /no longer available/);
 for (const email of ['', 'x@', 'a@b', 'a..b@c.com', 'a@b.c,d@e.f', 'x@y.z\nBcc:a@x.com']) {
   assert.throws(() => submit(alice, { email }), /valid email/);
 }
 const result = submit(null, { guestKey });
-assert.equal(JSON.stringify(result), '{"subscriptions":["a"]}');
+assert.deepEqual(JSON.parse(JSON.stringify(result)), { subscriptions: ['a'], subscriptionEmails: { a: [form.email] } });
 submit(null, { guestKey });
 assert.equal(rows.length, 1);
 assert.ok(!JSON.stringify(rows).includes(guestKey));
 assert.deepEqual(status(null, guestKey), ['a']);
 assert.deepEqual(status(null, 'b'.repeat(32)), []);
 assert.deepEqual(status(null), []);
-submit(alice, { eventId: 'b', userId: 'bob' });
+const memberEmail = 'member@example.invalid';
+submit(alice, { eventId: 'b', userId: 'bob', email: memberEmail });
+assert.deepEqual(state(alice).subscriptionEmails, { b: [memberEmail] });
+assert.deepEqual(state(null, guestKey).subscriptionEmails, { a: [form.email] });
+assert.deepEqual(state(null, 'b'.repeat(32)).subscriptionEmails, {});
+assert.deepEqual(state(null), { subscriptions: [] });
+assert.deepEqual(state(bob).subscriptionEmails, {});
+assert.deepEqual(state(alice, guestKey).subscriptionEmails, { a: [form.email], b: [memberEmail] });
 assert.deepEqual(status(alice), ['b']);
 assert.deepEqual(status(bob), []);
 assert.deepEqual(status(alice, guestKey), ['a', 'b']);
 submit(bob, { subscribe: false, eventId: 'b' });
 assert.deepEqual(status(alice), ['b']);
-submit(null, { guestKey, subscribe: false });
+const removed = submit(null, { guestKey, subscribe: false });
+assert.equal(JSON.stringify(removed).includes(form.email), false);
 assert.deepEqual(status(null, guestKey), []);
 assert.deepEqual(status(alice), ['b']);
 submit(alice, { eventId: 'b', subscribe: false });

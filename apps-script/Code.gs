@@ -56,9 +56,7 @@ function doPost(request) {
         const users = events.some(event => event.showBettors)
           ? rows_(spreadsheet.getSheetByName('Participants'), 2).map(([id, name]) => ({ id, name }))
           : [];
-        const result = Market.browse(events, users, now);
-        result.subscriptions = subscriptionIds_(spreadsheet, null, body.input);
-        return result;
+        return { ...Market.browse(events, users, now), ...subscriptionState_(spreadsheet, null, body.input) };
       }) });
     }
     if (!SITE_ACTIONS.includes(body.action)) return siteResponse_({ error: 'Unknown action.' });
@@ -285,7 +283,7 @@ function marketRequest(credential, action, input) {
     const data = { users, events, archivedEvents };
     const state = () => ({
       ...Market.publicState(data, person.id, now),
-      subscriptions: subscriptionIds_(spreadsheet, person, input)
+      ...subscriptionState_(spreadsheet, person, input)
     });
     if (action === 'signIn') {
       const snapshot = state();
@@ -317,13 +315,20 @@ function subscriberKeys_(person, input) {
   return keys;
 }
 
-// Status reads never need the email column. Only return event IDs to the owner.
-function subscriptionIds_(spreadsheet, person, input) {
+// Only a verified account or the browser holding the original guest key can
+// see its own destinations. Never attach addresses to shared market records.
+function subscriptionState_(spreadsheet, person, input) {
   const keys = subscriberKeys_(person, input);
-  if (!keys.length) return [];
+  if (!keys.length) return { subscriptions: [] };
   const sheet = spreadsheet.getSheetByName('Subscriptions');
-  if (!sheet) return [];
-  return [...new Set(rows_(sheet, 2).filter(([, owner]) => keys.includes(owner)).map(([id]) => id))];
+  if (!sheet) return { subscriptions: [] };
+  const subscriptionEmails = Object.create(null);
+  for (const [id, owner, email] of rows_(sheet, 3)) {
+    if (!id || !keys.includes(owner)) continue;
+    const addresses = subscriptionEmails[id] || (subscriptionEmails[id] = []);
+    if (email && !addresses.includes(email)) addresses.push(email);
+  }
+  return { subscriptions: Object.keys(subscriptionEmails), subscriptionEmails };
 }
 
 function setSubscription_(spreadsheet, person, input) {
@@ -349,7 +354,7 @@ function setSubscription_(spreadsheet, person, input) {
     for (const row of matching.reverse()) sheet.deleteRow(row);
   }
   SpreadsheetApp.flush();
-  return { subscriptions: subscriptionIds_(spreadsheet, person, input) };
+  return subscriptionState_(spreadsheet, person, input);
 }
 
 function digest_(value) {

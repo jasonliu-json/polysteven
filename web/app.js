@@ -410,15 +410,20 @@
     const grid = el('market-grid');
     if (!grid) return;
     const featured = featuredEvent();
+    const search = query.trim().toLowerCase();
+    const counts = { all: 0, open: 0, closed: 0, resolved: 0 };
+    const now = Date.now();
     const filtered = snapshot.events.filter(event => {
-      if (filter !== 'all' && Market.status(event) !== filter) return false;
-      if (!query.trim()) return true;
-      return (event.title + ' ' + event.category).toLowerCase().includes(query.trim().toLowerCase());
+      if (search && !(event.title + ' ' + event.category).toLowerCase().includes(search)) return false;
+      const status = Market.status(event, now);
+      counts.all++;
+      counts[status]++;
+      return filter === 'all' || status === filter;
     });
-    const showFeature = featured && filter === 'all' && !query.trim();
+    for (const [key, count] of Object.entries(counts)) el('count-' + key).textContent = count;
+    const showFeature = featured && filter === 'all' && !search;
     el('featured').hidden = !showFeature;
     const events = showFeature ? filtered.filter(event => event !== featured) : filtered;
-    el('market-count').textContent = filtered.length;
     grid.innerHTML = events.length ? events.map(marketCard).join('') : showFeature ? '' :
       `<p class="empty">${snapshot.events.length ? 'No markets match these filters.' : 'No markets yet.'}</p>`;
     if (showFeature) redraw();
@@ -431,9 +436,9 @@
         <h2><a href="${eventLink(featured)}">${html(featured.title)}</a></h2>
         <div class="hero-meta">${homeCategory(featured)}<span>${closingLabel(featured)}</span><span>${amount(pool(featured), featured, true)} pool</span></div>
         ${trades(featured)}${supplyLabel(featured)}</div>${chart(featured)}</section>` : ''}</div>
-      <section class="market-section" aria-labelledby="market-heading"><div class="section-title"><h2 id="market-heading">All markets</h2><span class="count" aria-label="Market count" id="market-count"></span></div>
+      <section class="market-section" aria-labelledby="market-heading"><h2 class="section-title" id="market-heading">All markets</h2>
         <div class="market-controls"><div class="filters" role="group" aria-label="Filter by market status">
-          ${[['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], ['resolved', 'Resolved']].map(([value, label]) => `<button class="filter" type="button" data-filter="${value}" aria-pressed="${value === filter}">${label}</button>`).join('')}</div>
+          ${[['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], ['resolved', 'Resolved']].map(([value, label]) => `<button class="filter" type="button" data-filter="${value}" aria-pressed="${value === filter}">${label} <span class="count" id="count-${value}"></span></button>`).join('')}</div>
           <label class="search"><span class="search-icon" aria-hidden="true"></span><input type="search" id="search" aria-label="Search markets" placeholder="Search markets" value="${html(query)}"></label></div>
         <div class="grid" id="market-grid"></div></section>
       ${activityLog(snapshot.events, true)}`;
@@ -547,6 +552,7 @@
 
   function updatesPanel(event) {
     const subscribed = snapshot.subscriptions?.includes(event.id);
+    const addresses = snapshot.subscriptionEmails?.[event.id] || [];
     return `<section class="panel updates" aria-labelledby="updates-heading">
       <h2 id="updates-heading">Email updates</h2>
       <form id="event-updates" class="form">
@@ -554,7 +560,8 @@
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
             <circle cx="10" cy="10" r="8.5"/>
             <path d="${subscribed ? 'm6 10 2.7 2.7 5.3-5.3' : 'M7 7l6 6M13 7l-6 6'}" stroke-linejoin="round" stroke-linecap="round"/>
-          </svg>${subscribed ? 'Subscribed' : 'Not subscribed'}
+          </svg><span>${subscribed ? 'Subscribed' : 'Not subscribed'}</span>
+          ${subscribed && addresses.length ? `<span class="subscription-email">${html(addresses.join(', '))}</span>` : ''}
         </div>
         ${subscribed ? '' : `<label>Email address<input class="field" type="email" name="email" placeholder="you@example.com"
             maxlength="254" autocomplete="email" inputmode="email" required></label>`}
@@ -582,6 +589,7 @@
       try {
         const result = await api('setSubscription', { eventId: event.id, subscribe, email });
         snapshot.subscriptions = result.subscriptions;
+        snapshot.subscriptionEmails = result.subscriptionEmails;
         if (window.location.hash === eventLink(event)) {
           render();
           el('event-updates')?.querySelector('button').focus({ preventScroll: true });
