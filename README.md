@@ -111,7 +111,11 @@ The featured girlfriend market settles opening shares and later purchases togeth
 
 On a market page, enter an email address under **Email updates** and click **Subscribe**. After the save succeeds, the panel shows **Subscribed** beside your email address and an **Unsubscribe** button. Unsubscribing removes the address for this market. Each market has a separate list.
 
-Members can manage subscriptions made while signed in from any device using the same account. Guest subscriptions are tied to the browser that created them. Clearing site data removes guest access to that subscription. The organizer can remove its row if needed.
+When you sign in, the app restores your subscriptions and prefills your saved email on other markets. Edit the address before clicking **Subscribe** to use a different one for a particular market. Each event requires its own opt-in. Existing subscriptions keep their original destinations.
+
+In the private **Participants** tab, column G (**Email**) holds the most recently used subscription address and column H (**Subscribed markets**) lists the account’s signups automatically. Leave the formulas in H intact. When someone unsubscribes through the app, the saved email falls back to another active address or clears after the last subscription. Changing G alone changes the prefilled address. It never adds a subscription or redirects existing updates.
+
+Guest subscriptions are separate. Manage them while signed out in the original browser. Clearing site data removes guest access to that subscription. The organizer can remove its row if needed.
 
 The private **Subscriptions** tab records the event ID, subscriber ID, email, signup time in PST, and market title. Guest IDs are hashed. Keep the tab private. The app collects signups for the organizer and does not automatically send mail. Use only the current addresses for the specific event and keep recipients private.
 

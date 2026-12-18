@@ -49,6 +49,8 @@ if (require.main === module) {
   assert.equal(first.link, 'https://polysteven.com/#invite/' + rows[1][2]);
   assert.equal(rows[1][3], false);
   assert.ok(rows[1][5].includes(rows[0][0]));
+  assert.equal(rows[1][6], '');
+  assert.ok(rows[1][7].includes('Subscriptions!'));
   assert.throws(() => invite(token, 'SAM'), /already in use/);
   assert.equal(rows.length, 2);
   const sam = request(first.link.split('/').pop(), 'signIn');

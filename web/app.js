@@ -970,6 +970,7 @@
           ${subscribed && addresses.length ? `<span class="subscription-email">${html(addresses.join(', '))}</span>` : ''}
         </div>
         ${subscribed ? '' : `<label>Email address<input class="field" type="email" name="email" placeholder="you@example.com"
+            value="${html(snapshot.user ? snapshot.savedEmail : '')}"
             maxlength="254" autocomplete="email" inputmode="email" required></label>`}
         <p class="form-error" role="alert"></p>
         <button type="submit" class="button ${subscribed ? 'quiet' : 'primary'}">${subscribed ? 'Unsubscribe' : 'Subscribe'}</button>
@@ -996,6 +997,7 @@
         const result = await api('setSubscription', { eventId: event.id, subscribe, email });
         snapshot.subscriptions = result.subscriptions;
         snapshot.subscriptionEmails = result.subscriptionEmails;
+        snapshot.savedEmail = result.savedEmail;
         if (window.location.hash === eventLink(event)) {
           render();
           el('event-updates')?.querySelector('button').focus({ preventScroll: true });
@@ -1549,8 +1551,9 @@
   });
 
   function editingPage() {
-    return el('profile-panel')?.hidden === false || document.activeElement === el('search') || document.activeElement === el('event-updates')?.elements.email ||
-      Boolean(el('event-updates')?.elements.email?.value);
+    const email = el('event-updates')?.elements.email;
+    return el('profile-panel')?.hidden === false || document.activeElement === el('search') ||
+      Boolean(email && (document.activeElement === email || email.value !== email.defaultValue));
   }
 
   async function refresh() {
