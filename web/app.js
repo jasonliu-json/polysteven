@@ -411,13 +411,13 @@
     if (!grid) return;
     const featured = featuredEvent();
     const search = query.trim().toLowerCase();
-    const counts = { all: 0, open: 0, closed: 0, resolved: 0 };
+    const counts = { all: 0, open: 0, resolved: 0 };
     const now = Date.now();
     const filtered = snapshot.events.filter(event => {
       if (search && !(event.title + ' ' + event.category).toLowerCase().includes(search)) return false;
       const status = Market.status(event, now);
       counts.all++;
-      counts[status]++;
+      if (status in counts) counts[status]++;
       return filter === 'all' || status === filter;
     });
     for (const [key, count] of Object.entries(counts)) el('count-' + key).textContent = count;
@@ -438,7 +438,7 @@
         ${trades(featured)}${supplyLabel(featured)}</div>${chart(featured)}</section>` : ''}</div>
       <section class="market-section" aria-labelledby="market-heading"><h2 class="section-title" id="market-heading">All markets</h2>
         <div class="market-controls"><div class="filters" role="group" aria-label="Filter by market status">
-          ${[['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], ['resolved', 'Resolved']].map(([value, label]) => `<button class="filter" type="button" data-filter="${value}" aria-pressed="${value === filter}">${label} <span class="count" id="count-${value}"></span></button>`).join('')}</div>
+          ${[['all', 'All'], ['open', 'Open'], ['resolved', 'Resolved']].map(([value, label]) => `<button class="filter" type="button" data-filter="${value}" aria-pressed="${value === filter}">${label} <span class="count" id="count-${value}"></span></button>`).join('')}</div>
           <label class="search"><span class="search-icon" aria-hidden="true"></span><input type="search" id="search" aria-label="Search markets" placeholder="Search markets" value="${html(query)}"></label></div>
         <div class="grid" id="market-grid"></div></section>
       ${activityLog(snapshot.events, true)}`;

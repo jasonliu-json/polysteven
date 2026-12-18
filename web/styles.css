@@ -231,9 +231,6 @@ textarea.field { resize: vertical; min-height: 85px; }
   .filter { padding: 6px 4px; font-size: .82rem; gap: 4px; }
   .count { min-width: 18px; height: 18px; padding: 0 4px; }
 }
-@media (max-width: 369px) {
-  .filters { display: grid; grid-template-columns: 1fr 1fr; }
-}
 @media (max-width: 640px) {
   .event-log li { flex-wrap: wrap; gap: 4px 10px; align-items: start; }
   .log-change { max-width: 50%; overflow-wrap: anywhere; }
