@@ -669,8 +669,7 @@
     const memberAction = live
       ? '<button class="button" id="invite-friend" type="button">Invite</button>'
       : '<span class="mode"><i class="dot"></i>Demo mode</span>';
-    el('header-tools').innerHTML = user ? `${memberAction}
-      <button class="avatar" id="profile" type="button" aria-label="Account for ${html(user.name)}">${html(initials(user.name))}</button>`
+    el('header-tools').innerHTML = user ? memberAction + profileDropdown(user)
       : '<button class="button primary" id="sign-in" type="button">Sign in</button>';
     el('footer-mode').textContent = live ? 'Google Sheets' : 'Sample markets · saved in this browser';
     if (!user && page !== 'markets') {
@@ -998,26 +997,47 @@
     });
   }
 
-  function openProfile() {
-    showModal(snapshot.user.name, `<p class="dialog-text muted">${snapshot.user.admin ? 'Market organizer' : 'Participant'}
-      ${live ? ' · Google Sheets' : ' · Demo account'}</p>${live ? '<div class="settle-buttons"><button class="button primary" id="profile-invite" type="button">Invite a friend</button><button class="button" id="sign-out" type="button">Sign out</button></div>' : ''}`);
-    el('profile-invite')?.addEventListener('click', openInvite);
-    el('sign-out')?.addEventListener('click', async () => {
-      const current = session;
-      if (cookieSite) {
-        el('sign-out').disabled = true;
-        try {
-          await remote('', 'signOut');
-          clearSession();
-        } catch (error) {
-          announce(errorText(error));
-          el('sign-out').disabled = false;
-        }
-        return;
+  function profileDropdown(user) {
+    return `<div class="profile-wrap">
+      <button class="avatar" id="profile" type="button" aria-label="Account for ${html(user.name)}"
+        aria-controls="profile-panel" aria-expanded="false">${html(initials(user.name))}</button>
+      <section class="profile-panel" id="profile-panel" aria-labelledby="profile-name" hidden>
+        <div class="modal-head"><h2 id="profile-name">${html(user.name)}</h2>
+          <button type="button" class="close" id="profile-close" aria-label="Close account">×</button></div>
+        <p class="dialog-text muted">${user.admin ? 'Market organizer' : 'Participant'} · ${live ? 'Google Sheets' : 'Demo account'}</p>
+        ${live ? `<div class="settle-buttons">
+          <button class="button primary" id="profile-invite" type="button">Invite a friend</button>
+          <button class="button" id="sign-out" type="button">Sign out</button>
+        </div>` : ''}
+      </section>
+    </div>`;
+  }
+
+  function setProfileOpen(open, restoreFocus = false) {
+    const panel = el('profile-panel');
+    if (!panel) return;
+    panel.hidden = !open;
+    const trigger = el('profile');
+    trigger.setAttribute('aria-expanded', String(open));
+    if (restoreFocus) trigger.focus({ preventScroll: true });
+  }
+
+  async function signOut() {
+    const current = session;
+    if (cookieSite) {
+      const button = el('sign-out');
+      button.disabled = true;
+      try {
+        await remote('', 'signOut');
+        clearSession();
+      } catch (error) {
+        announce(errorText(error));
+        button.disabled = false;
       }
-      clearSession();
-      if (current) remote(current, 'signOut').catch(() => {});
-    });
+      return;
+    }
+    clearSession();
+    if (current) remote(current, 'signOut').catch(() => {});
   }
 
   async function toggleBettorVisibility(event, button) {
@@ -1062,7 +1082,21 @@
     if (waiting) return;
     if (event.target.closest('#sign-in')) openSignIn();
     if (event.target.closest('#invite-friend')) openInvite();
-    if (event.target.closest('#profile')) openProfile();
+    if (event.target.closest('#profile')) setProfileOpen(el('profile-panel').hidden);
+    if (event.target.closest('#profile-close')) setProfileOpen(false, true);
+    if (event.target.closest('#profile-invite')) {
+      setProfileOpen(false, true);
+      openInvite();
+    }
+    if (event.target.closest('#sign-out')) signOut();
+  });
+  function dismissOutsideProfile(event) {
+    if (el('profile-panel')?.hidden === false && !event.target.closest('.profile-wrap')) setProfileOpen(false);
+  }
+  window.addEventListener('pointerdown', dismissOutsideProfile);
+  window.addEventListener('focusin', dismissOutsideProfile);
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && el('profile-panel')?.hidden === false) setProfileOpen(false, true);
   });
   modal.addEventListener('click', event => {
     if (event.target === modal && !waiting) modal.close();
@@ -1088,7 +1122,7 @@
   });
 
   function editingPage() {
-    return document.activeElement === el('search') || document.activeElement === el('event-updates')?.elements.email ||
+    return el('profile-panel')?.hidden === false || document.activeElement === el('search') || document.activeElement === el('event-updates')?.elements.email ||
       Boolean(el('event-updates')?.elements.email?.value);
   }
 

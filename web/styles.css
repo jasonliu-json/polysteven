@@ -45,6 +45,14 @@ h3 { font-size: 1.18rem; letter-spacing: -.025em; line-height: 1.3; }
 .mode { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border: 1px solid var(--line); color: var(--muted); border-radius: 99px; white-space: nowrap; font-size: .81rem; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); display: inline-block; flex: 0 0 auto; }
 .avatar { border: 1px solid #42594e; background: #253a30; color: var(--mint); width: 35px; height: 35px; border-radius: 50%; font-size: .76rem; font-weight: 700; }
+.profile-wrap { position: relative; display: flex; }
+.avatar:hover, .avatar[aria-expanded="true"] { border-color: var(--mint); }
+.profile-panel { position: absolute; z-index: 10; top: calc(100% + 12px); right: 0; width: min(310px, calc(100vw - 30px)); max-height: calc(100dvh - 80px); overflow: auto; padding: 17px; background: var(--surface); border: 1px solid #4a6259; border-radius: 13px; box-shadow: 0 14px 36px #0006; }
+.profile-panel .modal-head { align-items: center; margin-bottom: 5px; }
+.profile-panel h2 { font-size: 1.35rem; }
+.profile-panel .close { width: 29px; height: 29px; }
+.profile-panel p { font-size: .9rem; margin-bottom: 15px; }
+.profile-panel .button { flex: auto; }
 .main { padding: 39px 0 54px; min-height: calc(100dvh - 146px); }
 .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 27px; }
 .intro p, .muted { color: var(--muted); }
