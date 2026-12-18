@@ -129,6 +129,10 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 13px; padding: 22px; }
 .panel + .panel { margin-top: 14px; }
 .panel h2 { font-size: 1.42rem; margin-bottom: 10px; }
+.panel .result-heading { font-size: 2rem; margin-bottom: 14px; }
+.result-value { padding: 15px; border-radius: 10px; text-align: center; font: 700 1.55rem/1.2 var(--display); background: var(--surface-2); }
+.result-value[data-outcome="YES"] { background: var(--mint); color: #142c21; }
+.result-value[data-outcome="NO"] { background: var(--rose); color: #421d25; }
 .panel p + p { margin-top: .65em; }
 .signin { max-width: 480px; margin: 5vh auto 0; padding: 27px; }
 .signin h1 { font-size: 2.2rem; }

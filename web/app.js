@@ -607,7 +607,7 @@
       return;
     }
     const state = Market.status(event);
-    const title = state === 'open' ? 'Place a bet' : state === 'closed' ? 'Betting closed' : outcomeLabel(event.outcome);
+    const result = { YES: 'Yes', NO: 'No', VOID: 'Voided' }[event.outcome];
     const user = snapshot.user;
     const limits = limitSummary(event);
     const bets = (event.myBets || []).slice().reverse().map(bet => ({ event, bet }));
@@ -619,18 +619,21 @@
         <section class="panel"><h2>Resolution rules</h2><p class="rules muted">${html(event.rules)}</p></section>
         ${bettorPanel(event, user?.admin)}
         ${event.outcome && user ? `<section class="panel"><h2>${practice(event) ? 'Practice settlement' : 'Settlement'}</h2>${settlementList(event)}</section>` : ''}</div>
-        <div class="stack"><section class="panel"><h2>${title}</h2>
+        <div class="stack"><section class="panel">
+          ${state === 'resolved' ? `<h2 class="result-heading">Result</h2>
+            <p class="result-value" data-outcome="${html(event.outcome)}">${html(result)}</p>`
+            : `<h2>${state === 'open' ? 'Place a bet' : 'Betting closed'}</h2>`}
           ${state === 'open' ? trades(event) + `<p class="muted">${event.entryPrices
             ? 'The entry price determines how many shares you get. Payouts depend on your winning shares and the final share-priced pool.'
             : 'The percentages show how the pool is split. The final payout depends on the pool at closing.'}</p>` : ''}
           ${state === 'open' && event.id !== featuredMarketId && !event.entryPrices && Date.parse(event.closesAt) > Market.ENTRY_PRICING_START
             ? '<p class="muted">From midnight PST on January 1, 2027, new bets buy shares in a separate pool. Bets placed before then settle under the current rules.</p>' : ''}
-          ${supplyLabel(event)}
+          ${state === 'resolved' ? '' : supplyLabel(event)}
           ${state === 'open' && limits ? `<p class="muted">${html(limits)}</p>` : ''}
           ${state === 'open' && user?.admin ? `<button class="button" type="button" data-edit-limits="${html(event.id)}">Edit bet limits</button>` : ''}
           ${state === 'closed' ? `<p class="muted">The organizer can now confirm the outcome.</p>
             ${user?.admin ? `<button class="button primary" type="button" data-resolve="${html(event.id)}">Resolve market</button>` : ''}` : ''}
-          ${state === 'resolved' && user ? '<p class="muted">See the settlement balances for this result.</p>' : ''}</section>
+        </section>
           ${user ? `<section class="panel"><h2>Your bets</h2>${betList(bets)}</section>` : ''}
           ${live ? updatesPanel(event) : ''}</div></div>
       ${activityLog([event])}`;
