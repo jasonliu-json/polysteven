@@ -57,7 +57,7 @@ function doPost(request) {
         const users = events.some(event => event.showBettors)
           ? rows_(spreadsheet.getSheetByName('Participants'), 2).map(([id, name]) => ({ id, name }))
           : [];
-        return { ...Market.browse(events, users, now), ...chatState_(spreadsheet, events, null), ...subscriptionState_(spreadsheet, null, body.input) };
+        return { ...Market.browse(events, users, now, speakerKey_), ...chatState_(spreadsheet, events), ...subscriptionState_(spreadsheet, null, body.input) };
       }) });
     }
     if (!SITE_ACTIONS.includes(body.action)) return siteResponse_({ error: 'Unknown action.' });
@@ -294,8 +294,8 @@ function marketRequest(credential, action, input) {
       ({ id, currency, outcome }) => !activeIds.has(id) && currency !== 'PTS' && ['YES', 'NO'].includes(outcome)) : [];
     const data = { users, events, archivedEvents };
     const state = () => ({
-      ...Market.publicState(data, person.id, now),
-      ...chatState_(spreadsheet, events, person),
+      ...Market.publicState(data, person.id, now, speakerKey_),
+      ...chatState_(spreadsheet, events),
       ...subscriptionState_(spreadsheet, person, input)
     });
     if (action === 'signIn') {
@@ -314,8 +314,7 @@ function marketRequest(credential, action, input) {
   });
 }
 
-// Each message keeps the participant's public name at posting time. Only the
-// server sees the participant ID, used for the rolling account-wide limit.
+// Keep the original posting name and the private participant ID in the Sheet.
 function prepareChat_(book) {
   const sheet = makeTab_(book, 'Market chat', CHAT_COLUMNS);
   [305, 245, 305, 180, 480].forEach((width, i) => sheet.setColumnWidth(i + 1, width));
@@ -331,21 +330,17 @@ function chatRows_(book) {
   return rows.filter(row => row[0] && Number.isFinite(Date.parse(row[1])) && row[2]);
 }
 
-function chatNextAt_(rows, person) {
-  let next = 0;
-  if (person) {
-    for (const [, at, author] of rows) {
-      if (author === person.id) next = Math.max(next, Date.parse(at) + 3600000);
-    }
-  }
-  return next;
+// Match postings to public holdings without exporting participant IDs. Scope
+// keys to one event so renames and duplicate display names are unambiguous.
+function speakerKey_(eventId, userId) {
+  return digest_(JSON.stringify(['chat', eventId, userId])).slice(0, 22);
 }
 
-function publicMessage_([, at, , name, text]) {
-  return { at: asIso_(at), name: String(name), text: String(text) };
+function publicMessage_([id, at, author, name, text]) {
+  return { at: asIso_(at), name: String(name), text: String(text), speaker: speakerKey_(id, author) };
 }
 
-function chatState_(book, events, person) {
+function chatState_(book, events) {
   const rows = chatRows_(book);
   const chats = Object.create(null);
   for (const event of events) chats[event.id] = { count: 0, latest: [] };
@@ -357,7 +352,7 @@ function chatState_(book, events, person) {
     if (chat.latest.length > 3) chat.latest.shift();
   }
   for (const chat of Object.values(chats)) chat.latest = chat.latest.map(publicMessage_);
-  return { chats, chatNextAt: chatNextAt_(rows, person) };
+  return { chats };
 }
 
 function chatPage_(rows, eventId, before) {
@@ -375,8 +370,7 @@ function requireChatEvent_(book, eventId) {
   }
 }
 
-// Only called after session verification, inside the same script lock as the
-// append. Opening another browser or posting on another market cannot bypass it.
+// Called inside the script lock after verifying the signed-in participant.
 function postChat_(book, person, input) {
   const text = typeof input?.text === 'string' ? input.text.trim() : '';
   if (!text || text.length > 400 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text)) {
@@ -386,15 +380,12 @@ function postChat_(book, person, input) {
   const eventId = input.eventId;
   requireChatEvent_(book, eventId);
   const rows = chatRows_(book);
-  const next = chatNextAt_(rows, person);
-  const now = Date.now();
-  if (now < next) return { limited: true, chatNextAt: next };
   const sheet = book.getSheetByName('Market chat') || prepareChat_(book);
-  const row = [eventId, pstStamp_(now), person.id, person.name, text];
+  const row = [eventId, pstStamp_(Date.now()), person.id, person.name, text];
   sheet.appendRow(row.map(value => cellText_(String(value))));
   SpreadsheetApp.flush();
   rows.push(row);
-  return { ...chatPage_(rows, eventId), chatNextAt: now + 3600000 };
+  return chatPage_(rows, eventId);
 }
 
 function prepareSubscriptions_(spreadsheet) {

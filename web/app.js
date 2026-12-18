@@ -201,12 +201,10 @@
       const messages = demoData.chats[input.eventId] ||= [];
       if (action === 'postChat') {
         const now = Date.now();
-        if (demoData.chatNextAt > now) return { limited: true, chatNextAt: demoData.chatNextAt };
-        messages.push({ name: user.name, at: new Date(now).toISOString(), text: input.text.trim() });
-        demoData.chatNextAt = now + 3600000;
+        messages.push({ speaker: user.id, name: user.name, at: new Date(now).toISOString(), text: input.text.trim() });
         storage('localStorage', demoKey, JSON.stringify(demoData));
       }
-      return { messages, count: messages.length, start: 0, chatNextAt: demoData.chatNextAt };
+      return { messages, count: messages.length, start: 0 };
     }
     if (action === 'previewResolution') return Market.previewResolution(demoData, user, input);
     if (action !== 'state') {
@@ -225,7 +223,7 @@
     }
     const chats = Object.fromEntries(Object.entries(demoData.chats).map(([id, messages]) =>
       [id, { count: messages.length, latest: messages.slice(-3) }]));
-    return { ...Market.publicState(demoData, user.id), chats, chatNextAt: demoData.chatNextAt };
+    return { ...Market.publicState(demoData, user.id, Date.now(), (_, id) => id), chats };
   }
 
   function announce(message) {
@@ -419,7 +417,7 @@
     const { count, latest } = snapshot.chats?.[event.id] || { count: 0, latest: [] };
     const unread = Math.max(0, count - Number(storage('localStorage', chatReadKey(event.id)) || 0));
     const badge = unread ? `<span class="chat-new"><i class="dot"></i>${unread} new</span>` : '';
-    const label = 'Market chat and activity for ' + event.title + ' — ' + count + (count === 1 ? ' message' : ' messages') +
+    const label = 'Trading floor for ' + event.title + ' — ' + count + (count === 1 ? ' message' : ' messages') +
       (unread ? ', ' + unread + ' unread' : '');
     const attrs = `type="button" data-chat="${html(event.id)}" aria-label="${html(label)}" aria-controls="market-chat" aria-expanded="${activeChat?.id === event.id}"`;
     if (!preview) return `<button ${attrs} class="chat-link">${chatIcon}${count}${badge}</button>`;
@@ -427,7 +425,7 @@
       <strong>${html(message.name)}</strong><span dir="auto">${html(message.text)}</span>
       <time title="${date(message.at, true)}">${chatTime.format(new Date(message.at))} PST</time></span>`).join('');
     return `<button ${attrs} class="chat-preview">
-      <span class="chat-heading">${chatIcon}Chat &amp; activity <span class="count">${count}</span>${badge}
+      <span class="chat-heading">${chatIcon}Trading floor <span class="count">${count}</span>${badge}
         <svg class="chat-chevron" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" stroke="currentColor" fill="none" stroke-width="2"/></svg></span>
       ${lines || '<span class="chat-prompt">View activity or start the conversation</span>'}</button>`;
   }
@@ -445,27 +443,100 @@
     });
   }
 
-  function chatRow(message) {
-    return `<li class="chat-message">
-      <div><strong>${html(message.name)}</strong><time>${date(message.at, true)}</time></div>
-      <p dir="auto">${html(message.text)}</p></li>`;
+  const floorTime = new Intl.DateTimeFormat('en-GB', {
+    timeZone: pst.timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  });
+  const floorDay = new Intl.DateTimeFormat('en-US', { ...pst, year: 'numeric' });
+  const tapeAmount = (cents, event) => event.currency === 'HKD'
+    ? 'HK$' + moneyFormatter.format(cents / 100) : amount(cents, event);
+  const tapeTime = at => `<time datetime="${html(at)}" title="${date(at, true)}">${floorTime.format(new Date(at))}</time>`;
+
+  function floorTicker(event) {
+    const change = pool(event) ? event.history.at(-1)?.change : null;
+    const quotes = ['YES', 'NO'].map(side => {
+      const move = (side === 'YES' ? 1 : -1) * change;
+      const delta = Math.abs(move) >= .05
+        ? `<small title="Change since the previous trade, in percentage points">${move > 0 ? '▲' : '▼'} ${Math.abs(move).toFixed(1)} pp</small>` : '';
+      return `<div class="floor-quote pill-${side.toLowerCase()}">${side} <strong>${share(event, side)}</strong>${delta}</div>`;
+    }).join('');
+    const status = Market.status(event);
+    const result = event.outcome === 'VOID' ? 'Voided' : event.outcome ? event.outcome + ' won' :
+      status === 'closed' ? 'Closed' : '';
+    return `<div class="floor-quotes" aria-label="Share of the pool">${quotes}</div>
+      <div class="floor-stats"><span>${tapeAmount(pool(event), event)} pool</span>
+      <span>${event.bettorCount} ${event.bettorCount === 1 ? 'bettor' : 'bettors'}</span>
+      ${result ? `<strong>${html(result)}</strong>` : ''}</div>`;
   }
 
-  function activityRow(event, entry) {
+  function speakerBadges(event) {
+    if (!event.bettors || event.showBettors === false) return () => '';
+    const { lists, byStake } = Market.bettorLists(event);
+    const positions = new Map();
+    const basis = event.projectsOpening ? 'Projected ownership' : byStake ? 'Share of active stakes' : 'Share ownership';
+    for (const { side, entries } of lists) {
+      for (const entry of entries) {
+        if (!entry.speaker) continue;
+        const badge = `<span class="floor-position pill-${side.toLowerCase()}" title="${basis}">${side} · ${entry.percent}%</span>`;
+        positions.set(entry.speaker, (positions.get(entry.speaker) || '') + badge);
+      }
+    }
+    return speaker => speaker ? positions.get(speaker) || '<span class="floor-position">No position</span>' : '';
+  }
+
+  function chatRow(message, badges) {
+    return `<li class="chat-message"><div><strong>${html(message.name)}</strong>${badges(message.speaker)}
+      ${tapeTime(message.at)}</div><p dir="auto">${html(message.text)}</p></li>`;
+  }
+
+  function activityRow(event, entry, fresh) {
     const allocated = entry.action === 'Allocated';
-    const sign = entry.action === 'Removed' ? '−' : '+';
+    const removed = entry.action === 'Removed';
+    const sign = removed ? '−' : '+';
     const color = entry.side === 'YES' ? 'pill-yes' : entry.side === 'NO' ? 'pill-no' : '';
-    const side = color ? `<strong class="${color}">${entry.side === 'YES' ? 'Yes' : 'No'}</strong> ` : '';
-    const description = allocated ? 'received opening ' + side + 'shares' :
-      (entry.action === 'Removed' ? 'removed' : 'added') + ' a ' + side + 'bet';
-    const changes = [];
-    if (entry.cents != null) changes.push(sign + amount(entry.cents, event));
-    if (entry.microshares != null) changes.push(sign + formatShares(entry.microshares) + ' shares' +
-      (entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''));
-    return `<li class="chat-activity">
-      <p><strong>${html(entry.name || 'A bettor')}</strong> ${description}
-        <strong class="${color}">${changes.join(' · ')}</strong></p>
-      <time>${date(entry.at, true)}</time></li>`;
+    const label = allocated ? 'ALLOC' : removed ? 'REMOVE' : 'BUY';
+    const shares = entry.microshares != null ? sign + formatShares(entry.microshares) + ' sh' : '';
+    const quote = entry.entryPriceCents ? ' @ ' + tapeAmount(entry.entryPriceCents, event) : '';
+    return `<li class="trade-row ${color}${fresh ? ' floor-fresh' : ''}">
+      ${tapeTime(entry.at)}<b>${label} ${html(entry.side)}</b>
+      <span class="trade-name" title="${html(entry.name)}">${html(entry.name)}</span>
+      <strong>${entry.cents != null ? sign + tapeAmount(entry.cents, event) : shares}</strong>
+      ${shares && !allocated ? `<span class="trade-shares">${shares}${quote}</span>` : ''}</li>`;
+  }
+
+  // Derive notices only from visible trades. Do not infer hidden positions.
+  function floorTrades(event, after) {
+    const rows = [];
+    let yes = 0, no = 0, high = 0;
+    for (const entry of [...(event.log || [])].reverse()) {
+      const { at, side, cents, action } = entry;
+      rows.push({ at, markup: activityRow(event, entry, after !== null && at > after) });
+      if (cents == null || !side || event.showBettors === false) continue;
+      const previous = yes - no;
+      const net = action === 'Removed' ? -cents : cents;
+      if (side === 'YES') yes += net;
+      else no += net;
+      const notices = [];
+      if (event.currency === 'HKD' && net >= 20000) notices.push('Large bet · ' + tapeAmount(net, event));
+      if (previous * (yes - no) < 0) notices.push((yes > no ? 'YES' : 'NO') + ' takes the lead');
+      const milestone = Math.floor((yes + no) / 100000);
+      if (event.currency === 'HKD' && milestone > high) notices.push('Pool reached HK$' + poolFormatter.format(milestone * 1000));
+      high = Math.max(high, milestone);
+      if (notices.length) rows.push({ at, markup: `<li class="floor-notice">${notices.join(' · ')}</li>` });
+    }
+    return rows;
+  }
+
+  let tradeAudio;
+  function tradeChime() {
+    if (tradeAudio?.state !== 'running' || document.hidden) return;
+    const tone = tradeAudio.createOscillator(), gain = tradeAudio.createGain();
+    tone.frequency.value = 880;
+    const now = tradeAudio.currentTime;
+    gain.gain.setValueAtTime(.035, now);
+    gain.gain.exponentialRampToValueAtTime(.0001, now + .18);
+    tone.connect(gain).connect(tradeAudio.destination);
+    tone.start();
+    tone.stop(now + .2);
   }
 
   const chatPanel = el('market-chat');
@@ -551,18 +622,21 @@
     snapshot.chats ||= {};
     const preview = snapshot.chats[id] || { count: 0, latest: [] };
     const compose = snapshot.user ? `<form id="chat-form">
-      <div class="chat-compose"><textarea name="text" class="field" aria-label="Public message" placeholder="Write a public message…" maxlength="400" rows="2" required></textarea>
-      <button type="submit" class="button primary">Send</button></div>
-      <p id="chat-limit" class="muted"></p></form>` :
+      <div class="chat-compose"><textarea name="text" class="field" aria-label="Public message" placeholder="Write a public message…" maxlength="400" rows="1" required></textarea>
+      <button type="submit" class="button primary">Send</button></div></form>` :
       '<button type="button" class="button primary" id="chat-signin">Sign in to post</button>';
     chatPanel.innerHTML = `<div id="chat-divider" role="separator" aria-orientation="vertical" tabindex="0"
         aria-label="Resize chat" aria-valuemin="300" title="Drag or use arrow keys to resize. Double-click to reset."></div>
-      <div class="chat-top"><h2 id="chat-title">Market chat</h2>
+      <div class="chat-top"><h2 id="chat-title"><i class="dot" id="floor-status" aria-hidden="true"></i>Trading floor</h2>
+        <button type="button" class="close" id="trade-audio" aria-label="Trade sounds" aria-pressed="false" title="Trade sounds" ${window.AudioContext ? '' : 'hidden'}>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="muted-sound" d="m16 10 5 5m0-5-5 5"/><path class="active-sound" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
         <button type="button" class="close" id="chat-close" aria-label="Close chat">×</button></div>
       <p class="chat-event">${html(event.title)}</p>
-      <div class="chat-filters" role="group" aria-label="Show messages">
-        <button type="button" class="filter" aria-pressed="true" id="chat-all">Chat &amp; activity</button>
-        <button type="button" class="filter" aria-pressed="false" id="chat-only">Chat only</button>
+      <div id="floor-ticker">${floorTicker(event)}</div>
+      <div class="chat-filters" role="group" aria-label="Trading floor filter">
+        <button type="button" class="filter" aria-pressed="true" data-feed="all">All</button>
+        <button type="button" class="filter" aria-pressed="false" data-feed="chat">Chat</button>
+        <button type="button" class="filter" aria-pressed="false" data-feed="trades">Trades</button>
       </div>
       <div id="chat-thread" tabindex="0" aria-label="Public messages">
         <button type="button" class="button" id="chat-older" hidden>Load earlier messages</button>
@@ -578,10 +652,30 @@
     const error = el('chat-error'), retry = el('chat-retry'), form = el('chat-form');
     const current = () => thread.isConnected && Boolean(snapshot);
     const atBottom = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 30;
-    let messages = preview.latest, start = preview.count - messages.length, chatOnly = false;
+    let messages = preview.latest, start = preview.count - messages.length, mode = 'all';
+    const sound = el('trade-audio');
+    sound.addEventListener('click', async () => {
+      const enable = sound.getAttribute('aria-pressed') !== 'true';
+      if (enable) {
+        try {
+          tradeAudio ||= new window.AudioContext();
+          await tradeAudio.resume();
+        } catch {
+          announce('This browser could not enable trade sounds.');
+          return;
+        }
+      }
+      sound.setAttribute('aria-pressed', String(enable));
+    });
+    function connection(ok) {
+      if (!current()) return;
+      const dot = el('floor-status');
+      dot.classList.toggle('offline', !ok);
+      dot.title = !live ? 'Demo' : ok ? 'Connected · updates about every 20 seconds' : 'Update delayed';
+    }
     let loading = false, sending = false, sequence = 0;
     const markRead = () => {
-      if (!current() || document.hidden || modal.open || !atBottom()) return;
+      if (mode === 'trades' || !current() || document.hidden || modal.open || !atBottom()) return;
       const bounds = thread.getBoundingClientRect();
       if (bounds.bottom <= 0 || bounds.bottom > window.innerHeight + 1) return;
       const count = start + messages.length;
@@ -590,22 +684,31 @@
       storage('localStorage', key, String(count));
       refreshChatButtons();
     };
-    function showThread(scroll = 'bottom') {
+    function showThread(scroll = 'bottom', after = null) {
       const oldHeight = thread.scrollHeight, top = thread.scrollTop;
-      const rows = messages.map(message => ({ at: message.at, markup: chatRow(message) }));
-      if (!chatOnly) {
-        for (const entry of event.log || []) rows.push({ at: entry.at, markup: activityRow(event, entry) });
-        rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      const rows = mode === 'chat' ? [] : floorTrades(event, after);
+      if (mode !== 'trades') {
+        const badges = speakerBadges(event);
+        for (const message of messages) rows.push({ at: message.at, markup: chatRow(message, badges) });
       }
-      list.innerHTML = rows.map(row => row.markup).join('');
-      el('chat-empty').hidden = rows.length > 0;
-      older.hidden = !start;
+      rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      let day = '';
+      list.innerHTML = rows.map(row => {
+        const next = floorDay.format(new Date(row.at));
+        const header = day === next ? '' : `<li class="floor-day">${next} · PST</li>`;
+        day = next;
+        return header + row.markup;
+      }).join('');
+      const empty = el('chat-empty');
+      empty.hidden = rows.length > 0;
+      empty.textContent = mode === 'trades' ? 'No trades yet.' : 'No messages yet. Start the conversation.';
+      older.hidden = !start || mode === 'trades';
       if (scroll === 'bottom') thread.scrollTop = thread.scrollHeight;
       else thread.scrollTop = scroll === 'earlier' ? top + thread.scrollHeight - oldHeight : top;
       markRead();
     }
 
-    function applyPage(page, sent = false) {
+    function applyPage(page, sent = false, after = null) {
       const pinned = sent || atBottom();
       const overlap = start + messages.length - page.start;
       if (page.start < start || overlap < 0 || overlap > page.messages.length) {
@@ -615,38 +718,36 @@
         messages = messages.slice(0, page.start - start).concat(page.messages);
       }
       snapshot.chats[id] = { count: page.count, latest: messages.slice(-3) };
-      showThread(pinned ? 'bottom' : 'stay');
+      showThread(pinned ? 'bottom' : 'stay', after);
       refreshChatButtons();
     }
 
     function sync(nextEvent) {
       if (!nextEvent) return closeChat();
-      const changed = JSON.stringify(event.log) !== JSON.stringify(nextEvent.log);
+      const after = event.log?.[0]?.at || '';
+      const changed = JSON.stringify(event.log) !== JSON.stringify(nextEvent.log) ||
+        JSON.stringify(event.bettors) !== JSON.stringify(nextEvent.bettors);
       event = nextEvent;
+      const ticker = el('floor-ticker');
+      ticker.innerHTML = floorTicker(event);
+      if (event.log?.some(row => row.at > after && row.action === 'Added') && sound.getAttribute('aria-pressed') === 'true') tradeChime();
+      if (event.log?.[0]?.at > after) ticker.querySelector('.floor-quotes').classList.add('floor-fresh');
       const latest = snapshot.chats?.[id];
-      if (!latest) return;
       const count = start + messages.length;
-      if (latest.count < count || latest.count > count + 3) load();
-      else if (latest.count !== count) applyPage({ ...latest, start: latest.count - latest.latest.length, messages: latest.latest });
-      else if (changed && !chatOnly) showThread(atBottom() ? 'bottom' : 'stay');
-      updateLimit();
+      if (latest && (latest.count < count || latest.count > count + 3)) {
+        if (changed) showThread(atBottom() ? 'bottom' : 'stay', after);
+        load();
+      } else if (latest && latest.count !== count) applyPage({ ...latest, start: latest.count - latest.latest.length, messages: latest.latest }, false, after);
+      else if (changed) showThread(atBottom() ? 'bottom' : 'stay', after);
     }
 
-    function updateLimit() {
+    function updateComposer() {
       if (!form) return;
-      const seconds = Math.ceil(((snapshot.chatNextAt || 0) - Date.now()) / 1000);
-      const locked = seconds > 0;
       const field = form.elements.text;
-      field.disabled = locked;
       field.readOnly = sending;
       const button = form.querySelector('button');
-      button.disabled = locked || sending || !field.value.trim();
-      const title = sending ? 'Sending…' : 'Send';
-      if (button.textContent !== title) button.textContent = title;
-      const note = locked
-        ? 'Next message in ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-        : (live ? 'Public' : 'Demo') + ' · One message per hour across all markets';
-      if (el('chat-limit').textContent !== note) el('chat-limit').textContent = note;
+      button.disabled = sending || !field.value.trim();
+      button.textContent = sending ? 'Sending…' : 'Send';
     }
     async function load(earlier = false) {
       if (!current() || sending || loading || document.hidden) return;
@@ -662,9 +763,11 @@
           start = page.start;
           showThread('earlier');
         } else applyPage(page);
+        connection(true);
         if (error.dataset.read) error.textContent = '';
       } catch (failure) {
         if (!current() || sequence !== token) return;
+        connection(false);
         error.dataset.read = 'true';
         error.textContent = errorText(failure);
         retry.hidden = false;
@@ -673,11 +776,12 @@
         older.disabled = false;
       }
     }
-    for (const button of [el('chat-all'), el('chat-only')]) {
+    const filters = chatPanel.querySelectorAll('[data-feed]');
+    for (const button of filters) {
       button.addEventListener('click', () => {
-        chatOnly = button.id === 'chat-only';
-        el('chat-all').setAttribute('aria-pressed', String(!chatOnly));
-        el('chat-only').setAttribute('aria-pressed', String(chatOnly));
+        mode = button.dataset.feed;
+        for (const item of filters) item.setAttribute('aria-pressed', String(item === button));
+        (form || el('chat-signin')).hidden = mode === 'trades';
         showThread();
       });
     }
@@ -692,7 +796,7 @@
     older.addEventListener('click', () => load(true));
     retry.addEventListener('click', () => load());
     if (form) {
-      form.elements.text.addEventListener('input', updateLimit);
+      form.elements.text.addEventListener('input', updateComposer);
       form.addEventListener('submit', async e => {
         e.preventDefault();
         if (sending || waiting || !form.elements.text.value.trim()) return;
@@ -700,30 +804,27 @@
         sending = true;
         waiting++;
         refreshId++;
-        updateLimit();
+        updateComposer();
         error.textContent = '';
         delete error.dataset.read;
         try {
           const page = await api('postChat', { eventId: id, text: form.elements.text.value });
           if (!current()) return;
-          snapshot.chatNextAt = page.chatNextAt;
-          if (page.limited) error.textContent = 'You can post once per hour across all markets.';
-          else {
-            form.reset();
-            applyPage(page, true);
-          }
+          form.reset();
+          applyPage(page, true);
         } catch (failure) {
           error.textContent = errorText(failure);
         } finally {
           sending = false;
           waiting--;
-          if (current()) updateLimit();
+          if (current()) updateComposer();
         }
       });
     } else el('chat-signin').addEventListener('click', () => openSignIn('', id));
+    connection(true);
     showThread();
-    updateLimit();
-    activeChat = { id, userId: snapshot.user?.id, current, sync, resize, updateLimit, markRead };
+    updateComposer();
+    activeChat = { id, userId: snapshot.user?.id, current, sync, resize, connection, markRead };
     refreshChatButtons();
     load();
   }
@@ -1461,7 +1562,8 @@
       const changed = JSON.stringify(next) !== JSON.stringify(snapshot);
       snapshot = next;
       if (changed) render();
-    } catch { /* The next refresh can retry a connection failure. */ }
+      activeChat?.connection(true);
+    } catch { activeChat?.connection(false); }
   }
 
   function marketStatuses() {
@@ -1535,10 +1637,15 @@
       el('retry-signin').addEventListener('click', start);
     }
   }
-  if (live) window.setInterval(refresh, 40000);
+  if (live) {
+    let marketTick = false;
+    window.setInterval(() => {
+      marketTick = !marketTick;
+      if (activeChat || !marketTick) refresh();
+    }, 20000);
+  }
   window.setInterval(() => {
     if (!activeChat?.current() || document.hidden) return;
-    activeChat.updateLimit();
     activeChat.markRead();
   }, 1000);
   window.setInterval(() => {

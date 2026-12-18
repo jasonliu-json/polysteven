@@ -176,11 +176,15 @@ const Market = (() => {
     }
     ordered.sort((a, b) => a.at.localeCompare(b.at));
     const points = [];
+    let previous = null;
     ordered.forEach((bet, index) => {
       pools[bet.side] += bet.cents;
-      if (pools.YES + pools.NO > 0 && ordered[index + 1]?.at !== bet.at) {
-        points.push({ at: bet.at, value: 100 * pools.YES / (pools.YES + pools.NO) });
-      }
+      if (ordered[index + 1]?.at === bet.at) return;
+      const total = pools.YES + pools.NO;
+      if (!total) { previous = null; return; }
+      const value = 100 * pools.YES / total;
+      points.push({ at: bet.at, value, change: previous === null ? null : value - previous });
+      previous = value;
     });
     // Keep payload sizes bounded while retaining the first and most recent points.
     const size = Math.min(48, points.length);
@@ -242,7 +246,7 @@ const Market = (() => {
       }));
   }
 
-  function marketSummary(event, names, organizer, now) {
+  function marketSummary(event, names, organizer, now, speakerKey) {
     activateOpening(event, now);
     const projectsOpening = event.id === FEATURED_ID && !event.outcome && now < ENTRY_PRICING_START &&
       Date.parse(event.closesAt) > ENTRY_PRICING_START;
@@ -276,6 +280,7 @@ const Market = (() => {
     summary.log = eventLog(event, names, showBettors || organizer);
     if (showBettors || organizer) {
       summary.bettors = [...positions].map(([id, position]) => ({
+        ...(showBettors && speakerKey ? { speaker: speakerKey(event.id, id) } : {}),
         name: names.get(id) || 'Former member', sides: SIDES.filter(side => position.sides.has(side)),
         holdings: [...position.sides].map(([side, holding]) => ({
           side, cents: holding.cents, microshares: holding.microshares.toString()
@@ -293,7 +298,7 @@ const Market = (() => {
   // Compare exact quantities before rounding. Both columns use the same denominator.
   function bettorLists(event) {
     const rows = (event.bettors || []).flatMap(bettor =>
-      (bettor.holdings || []).map(holding => ({ ...holding, name: bettor.name })));
+      (bettor.holdings || []).map(holding => ({ ...holding, name: bettor.name, speaker: bettor.speaker })));
     const issued = rows.reduce((sum, row) => sum + BigInt(row.microshares), BigInt(0));
     const fixed = event.projectsOpening || event.availableMicroshares != null;
     const byStake = !fixed && !issued;
@@ -306,18 +311,18 @@ const Market = (() => {
         .sort((a, b) => weight(a) === weight(b) ? a.name.localeCompare(b.name) : weight(a) > weight(b) ? -1 : 1);
       return {
         side, percent: percent(entries.reduce((sum, row) => sum + weight(row), BigInt(0))),
-        entries: entries.map(row => ({ name: row.name, cents: row.cents, percent: percent(weight(row)) }))
+        entries: entries.map(row => ({ ...(row.speaker ? { speaker: row.speaker } : {}), name: row.name, cents: row.cents, percent: percent(weight(row)) }))
       };
     });
     return { byStake, lists };
   }
 
-  function browse(events, users = [], now = Date.now()) {
+  function browse(events, users = [], now = Date.now(), speakerKey) {
     const names = new Map(users.map(person => [person.id, person.name]));
-    return { user: null, events: events.map(event => marketSummary(event, names, false, now)) };
+    return { user: null, events: events.map(event => marketSummary(event, names, false, now, speakerKey)) };
   }
 
-  function publicState(data, userId, now = Date.now()) {
+  function publicState(data, userId, now = Date.now(), speakerKey) {
     const user = data.users.find(person => person.id === userId);
     if (!user) throw new Error('Your invite code is invalid.');
     const names = new Map(data.users.map(person => [person.id, person.name]));
@@ -328,7 +333,7 @@ const Market = (() => {
         return balances.length ? [{ id: event.id, title: event.title, currency: event.currency, settlements: balances }] : [];
       }),
       events: data.events.map(event => ({
-        ...marketSummary(event, names, user.admin, now),
+        ...marketSummary(event, names, user.admin, now, speakerKey),
         myBets: event.bets.filter(bet => bet.userId === user.id).map(({ id, side, cents, at, entryPriceCents, openingMicroshares }) => ({
           id, side, cents, at, entryPriceCents, openingMicroshares
         })),
