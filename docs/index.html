@@ -70,8 +70,7 @@ h3 { font-size: 1.18rem; letter-spacing: -.025em; line-height: 1.3; }
 .plus { font-size: 1.15em; line-height: 1; }
 .hero { display: grid; grid-template-columns: 1fr 1.18fr; overflow: hidden; border-radius: 17px; border: 1px solid #36534a; background: linear-gradient(108deg, #1c3029, #192c26 60%, #1a3028); min-height: 306px; position: relative; }
 .hero-copy { padding: 31px 0 32px 33px; position: relative; z-index: 1; align-self: center; }
-.eyebrow { display: inline-flex; align-items: center; gap: 7px; color: var(--mint); font-size: .78rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
-.hero h2 { font-size: clamp(2rem, 4vw, 2.75rem); line-height: 1.05; margin: 14px 0; max-width: 530px; letter-spacing: -.055em; }
+.hero h2 { font-size: clamp(2rem, 4vw, 2.75rem); line-height: 1.05; margin-bottom: 14px; max-width: 530px; letter-spacing: -.055em; }
 .hero h2 a:hover, .card h3 a:hover { color: var(--mint); }
 .hero-meta { color: #b8c9c0; font-size: .91rem; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .hero-meta span + span::before, .card-meta span + span::before { content: "·"; margin-right: 10px; color: #81958a; }
@@ -115,7 +114,8 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .badge .dot { width: 5px; height: 5px; }
 .badge.closed { color: var(--amber); background: #39332a; }
 .badge.resolved { color: #bfd5ff; background: #27354b; }
-.card h3 { margin: 12px 0 12px; min-height: 2.55em; }
+.card h3 { margin-bottom: 12px; min-height: 2.55em; }
+.card-top + h3 { margin-top: 12px; }
 .card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 1px 10px; font-size: .82rem; color: var(--muted); margin-bottom: 13px; }
 .trade { display: flex; gap: 7px; margin-top: auto; }
 .trade button { flex: 1; padding: 8px 9px; display: flex; align-items: center; justify-content: space-between; }
@@ -1100,9 +1100,18 @@ const Market = (() => {
 
   const redraw = () => app.querySelectorAll('canvas').forEach(drawChart);
 
+  function homeCategory(event, withIcon = false) {
+    const community = event.category.toLowerCase() === 'community';
+    const label = community ? (practice(event) ? 'Practice' : '') : categoryLabel(event);
+    if (!label) return '';
+    if (!withIcon) return `<span>${label}</span>`;
+    return `${community ? '' : icon(event)}<span class="category">${label}</span>`;
+  }
+
   function marketCard(event) {
     const open = Market.status(event) === 'open';
-    return `<article class="card"><div class="card-top">${icon(event)}<span class="category">${categoryLabel(event)}</span>${badge(event)}</div>
+    const labels = homeCategory(event, true) + (open ? '' : badge(event));
+    return `<article class="card">${labels ? `<div class="card-top">${labels}</div>` : ''}
       <h3><a href="${eventLink(event)}">${html(event.title)}</a></h3>
       <div class="card-meta"><span>${amount(pool(event), event, true)} pool</span><span>${closingLabel(event)}</span></div>
       ${open ? trades(event) : `<a class="button card-link" href="${eventLink(event)}">${event.outcome ? outcomeLabel(event.outcome) + (snapshot.user ? ' · View settlement' : ' · View market') : 'View market'}</a>`}</article>`;
@@ -1133,11 +1142,10 @@ const Market = (() => {
 
   function renderMarkets() {
     const featured = featuredEvent();
-    app.innerHTML = `<div class="intro"><h1>Explore markets</h1></div>
+    app.innerHTML = `<div class="intro"><h1>Open markets</h1></div>
       <div id="featured">${featured ? `<section class="hero" aria-label="Featured market"><div class="hero-copy">
-        <span class="eyebrow"><i class="dot"></i> Open market</span>
         <h2><a href="${eventLink(featured)}">${html(featured.title)}</a></h2>
-        <div class="hero-meta"><span>${categoryLabel(featured)}</span><span>${closingLabel(featured)}</span><span>${amount(pool(featured), featured, true)} pool</span></div>
+        <div class="hero-meta">${homeCategory(featured)}<span>${closingLabel(featured)}</span><span>${amount(pool(featured), featured, true)} pool</span></div>
         ${trades(featured)}${supplyLabel(featured)}</div>${chart(featured)}</section>` : ''}</div>
       <section class="market-section" aria-labelledby="market-heading"><div class="section-title"><h2 id="market-heading">All markets</h2><span class="count" aria-label="Market count" id="market-count"></span></div>
         <div class="market-controls"><div class="filters" role="group" aria-label="Filter by market status">

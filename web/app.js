@@ -383,9 +383,18 @@
 
   const redraw = () => app.querySelectorAll('canvas').forEach(drawChart);
 
+  function homeCategory(event, withIcon = false) {
+    const community = event.category.toLowerCase() === 'community';
+    const label = community ? (practice(event) ? 'Practice' : '') : categoryLabel(event);
+    if (!label) return '';
+    if (!withIcon) return `<span>${label}</span>`;
+    return `${community ? '' : icon(event)}<span class="category">${label}</span>`;
+  }
+
   function marketCard(event) {
     const open = Market.status(event) === 'open';
-    return `<article class="card"><div class="card-top">${icon(event)}<span class="category">${categoryLabel(event)}</span>${badge(event)}</div>
+    const labels = homeCategory(event, true) + (open ? '' : badge(event));
+    return `<article class="card">${labels ? `<div class="card-top">${labels}</div>` : ''}
       <h3><a href="${eventLink(event)}">${html(event.title)}</a></h3>
       <div class="card-meta"><span>${amount(pool(event), event, true)} pool</span><span>${closingLabel(event)}</span></div>
       ${open ? trades(event) : `<a class="button card-link" href="${eventLink(event)}">${event.outcome ? outcomeLabel(event.outcome) + (snapshot.user ? ' · View settlement' : ' · View market') : 'View market'}</a>`}</article>`;
@@ -416,11 +425,10 @@
 
   function renderMarkets() {
     const featured = featuredEvent();
-    app.innerHTML = `<div class="intro"><h1>Explore markets</h1></div>
+    app.innerHTML = `<div class="intro"><h1>Open markets</h1></div>
       <div id="featured">${featured ? `<section class="hero" aria-label="Featured market"><div class="hero-copy">
-        <span class="eyebrow"><i class="dot"></i> Open market</span>
         <h2><a href="${eventLink(featured)}">${html(featured.title)}</a></h2>
-        <div class="hero-meta"><span>${categoryLabel(featured)}</span><span>${closingLabel(featured)}</span><span>${amount(pool(featured), featured, true)} pool</span></div>
+        <div class="hero-meta">${homeCategory(featured)}<span>${closingLabel(featured)}</span><span>${amount(pool(featured), featured, true)} pool</span></div>
         ${trades(featured)}${supplyLabel(featured)}</div>${chart(featured)}</section>` : ''}</div>
       <section class="market-section" aria-labelledby="market-heading"><div class="section-title"><h2 id="market-heading">All markets</h2><span class="count" aria-label="Market count" id="market-count"></span></div>
         <div class="market-controls"><div class="filters" role="group" aria-label="Filter by market status">
