@@ -1368,8 +1368,6 @@ const Market = (() => {
           ${state === 'open' ? trades(event) + `<p class="muted">${event.entryPrices
             ? 'The entry price determines how many shares you get. Payouts depend on your winning shares and the final share-priced pool.'
             : 'The percentages show how the pool is split. The final payout depends on the pool at closing.'}</p>` : ''}
-          ${state === 'open' && event.id !== featuredMarketId && !event.entryPrices && Date.parse(event.closesAt) > Market.ENTRY_PRICING_START
-            ? '<p class="muted">From midnight PST on January 1, 2027, new bets buy shares in a separate pool. Bets placed before then settle under the current rules.</p>' : ''}
           ${state === 'resolved' ? '' : supplyLabel(event)}
           ${state === 'open' && limits ? `<p class="muted">${html(limits)}</p>` : ''}
           ${state === 'open' && user?.admin ? `<button class="button" type="button" data-edit-limits="${html(event.id)}">Edit bet limits</button>` : ''}
