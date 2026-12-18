@@ -196,6 +196,12 @@ dialog::backdrop { background: #060e10b8; backdrop-filter: blur(3px); }
 .form { display: grid; gap: 12px; }
 .form label { display: grid; gap: 5px; color: #dce6e3; font-weight: 600; font-size: .9rem; }
 .field { background: #10191a; color: var(--text); padding: 9px 10px; border: 1px solid #435657; border-radius: 8px; width: 100%; }
+.stake-field { display: grid; gap: 5px; min-width: 0; }
+.stake-row { display: flex; gap: 6px; }
+.stake-row input { min-width: 0; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stake-row .button { flex: 0 0 44px; min-height: 44px; padding: 0; }
+.stake-row svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.stake-row .button:disabled { opacity: .4; cursor: default; }
 select.field { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 26px; }
 textarea.field { resize: vertical; min-height: 85px; }
 .invite-result { display: grid; gap: 6px; min-width: 0; font-size: .9rem; font-weight: 600; }

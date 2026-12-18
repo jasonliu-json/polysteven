@@ -98,6 +98,7 @@
   async function signIn(code, requestId = refreshId) {
     const joined = await remote(code, 'signIn');
     if (requestId !== refreshId) throw new Error('Your sign-in changed. Try again.');
+    if (!joined?.snapshot?.user || (!cookieSite && !joined.token)) throw new Error('Sign-in failed. Try your invite code again.');
     snapshot = joined.snapshot;
     if (!cookieSite) {
       session = joined.token;
@@ -180,7 +181,7 @@
         return next;
       }
       catch (error) {
-        if (activeSession === session && sessionExpired(error)) clearSession(errorText(error));
+        if (activeSession === session && sessionExpired(error)) await clearSession(errorText(error));
         throw error;
       }
     }
@@ -261,13 +262,13 @@
     });
   }
 
-  function promptToJoin(event, side) {
-    showModal('Join to place your bet', `<p class="muted dialog-text">Enter your invite code to bet ${side === 'YES' ? 'Yes' : 'No'} on <strong>${html(event.title)}</strong>.</p>${signinForm()}`);
-    requestSubmit(el('signin'), async fields => {
+  function promptToJoin(event, side, stake) {
+    showModal('Sign in to place a bet', `<p class="muted dialog-text">Enter your invite code to bet ${side === 'YES' ? 'Yes' : 'No'} on <strong>${html(event.title)}</strong>.</p>${signinForm('', 'bet-signin')}`);
+    requestSubmit(el('bet-signin'), async fields => {
       await signIn(String(fields.get('invite')).trim());
       modal.close();
       const latest = eventFor(event.id);
-      if (latest && Market.status(latest) === 'open') openBet(latest, side);
+      if (latest && Market.status(latest) === 'open') openBet(latest, side, stake);
       else announce('This market is closed for betting.');
     });
   }
@@ -725,26 +726,71 @@
     });
   }
 
+  const hkdStepCents = 5000;
+
+  function stakeControls(input, minimum, maximum) {
+    const up = el('stake-up');
+    const down = el('stake-down');
+    const sync = () => {
+      const cents = Market.parseStake(input.value);
+      up.disabled = cents !== null && cents >= maximum;
+      down.disabled = cents === null || cents <= minimum;
+    };
+    const adjust = direction => {
+      if (waiting || (direction > 0 ? up : down).disabled) return;
+      const current = Market.parseStake(input.value) ?? 0;
+      const next = Math.max(minimum, Math.min(maximum, current + direction * hkdStepCents));
+      input.value = (next / 100).toFixed(2);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    up.addEventListener('click', () => adjust(1));
+    down.addEventListener('click', () => adjust(-1));
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      adjust(e.key === 'ArrowUp' ? 1 : -1);
+    });
+    input.addEventListener('input', sync);
+    sync();
+  }
+
   function openBet(event, side, stake = '') {
     if (!event || Market.status(event) !== 'open') return;
-    if (!snapshot.user) return promptToJoin(event, side);
+    if (!snapshot.user || (pagesSite && !session)) return promptToJoin(event, side, stake);
     const requestId = newId();
     const limits = limitSummary(event);
     const entryPriceCents = event.entryPrices?.[side];
     const capacity = stakeCapacity(event, side);
-    if (capacity < (event.minBetCents || 1)) return onSuccess('Too few shares remain for the minimum bet.', event);
+    const minimum = event.minBetCents || 1;
+    const maximum = Math.min(capacity, event.maxBetCents ?? Infinity);
+    if (maximum < minimum) return onSuccess('Too few shares remain for the minimum bet.', event);
+    const hkd = event.currency === 'HKD';
+    const initial = stake || (hkd ? (Math.max(minimum, Math.min(maximum, hkdStepCents)) / 100).toFixed(2) : '');
     showModal('Bet ' + (side === 'YES' ? 'Yes' : 'No'), `<p class="muted dialog-text">${html(event.title)}</p>
-      <form class="form" id="bet-form"><label>${practice(event) ? 'Stake in points' : 'Stake in ' + event.currency}<input class="field" name="amount"
-        required type="text" inputmode="decimal" placeholder="0.00" value="${html(stake)}" autocomplete="off" maxlength="15" ${limits ? 'aria-describedby="bet-limits"' : ''} autofocus></label>
+      <form class="form" id="bet-form"><div class="stake-field">
+        <label for="stake-amount">${practice(event) ? 'Stake in points' : 'Stake in ' + html(event.currency)}</label>
+        <div class="stake-row">
+          <input class="field" id="stake-amount" name="amount" required type="text" inputmode="decimal" placeholder="0.00"
+            value="${html(initial)}" autocomplete="off" maxlength="15" ${limits ? 'aria-describedby="bet-limits"' : ''} autofocus>
+          ${hkd ? `<button type="button" class="button" id="stake-up" aria-label="Increase by HKD 50" title="Increase by HKD 50">
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 13l6-6 6 6"/></svg></button>
+          <button type="button" class="button" id="stake-down" aria-label="Decrease by HKD 50" title="Decrease by HKD 50">
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button>` : ''}
+        </div>
+      </div>
         ${limits ? `<p class="form-note muted" id="bet-limits">${html(limits)}</p>` : ''}
-        ${Number.isFinite(capacity) ? `<p class="form-note">Available at this price · up to ${amount(Math.min(capacity, event.maxBetCents ?? Infinity), event)}</p>` : ''}
+        ${Number.isFinite(capacity) ? `<p class="form-note">Available at this price · up to ${amount(maximum, event)}</p>` : ''}
         ${entryPriceCents ? `<p class="form-note">${amount(entryPriceCents, event)} per share · <output id="bet-shares"></output></p>
           <p class="form-note muted">Your share count is locked when the bet is accepted. Winnings depend on the final share-priced pool.</p>` :
           '<p class="form-note muted">Your stake is recorded now. Balances are calculated after the outcome is confirmed.</p>'}
         <p class="form-error" role="alert"></p><button class="button primary" type="submit">Place bet</button></form>`);
     const form = el('bet-form');
+    const input = form.elements.amount;
+    if (hkd) {
+      stakeControls(input, minimum, maximum);
+      if (!stake) input.select();
+    }
     if (entryPriceCents) {
-      const input = form.elements.amount;
       const preview = () => {
         const cents = Market.parseStake(input.value);
         el('bet-shares').textContent = cents ? shareQuantity({ cents, entryPriceCents }) + ' shares' : 'Enter a stake';
@@ -756,9 +802,13 @@
       const cents = Market.parseStake(values.get('amount'));
       if (!cents) throw new Error('Enter a positive amount with up to two decimal places.');
       if (cents > capacity) throw new Error('Your stake exceeds the available shares.');
+      if (cents < minimum || cents > maximum) throw new Error('Enter a stake within the market’s bet limits.');
       try {
         snapshot = await api('bet', { id: requestId, eventId: event.id, side, cents, entryPriceCents });
       } catch (error) {
+        if (sessionExpired(error) && snapshot && !snapshot.user && !modal.open) {
+          return promptToJoin(event, side, values.get('amount'));
+        }
         const message = errorText(error);
         if (message !== Market.ENTRY_PRICE_CHANGED && message !== Market.SUPPLY_CHANGED) throw error;
         snapshot = await api('state');

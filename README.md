@@ -19,7 +19,8 @@
 2. Choose **PolySteven → Add participant**. Enter a recognizable display name or nickname and click **OK**. The dialog shows the new private link and manual code.
 3. In **Participants**, find the nickname in B. Copy the **Invite link** from E and send it privately to that person. Anyone who has the link can act as that participant. Never share the organizer’s link or code (the row with `TRUE` in D).
 4. Opening the link signs the recipient in, replacing any account already signed in on that browser. The site removes the invite from the address bar and remembers the session. Check the displayed name before placing a bet. To switch devices, open the original link on the new device.
-5. As a fallback, the recipient can visit [PolySteven](https://polysteven.com/) and click **Sign in** in the header and enter their code from C. They can also sign in after choosing **Yes** or **No** on a market. Enter the stake and click **Place bet**. **My activity** shows recorded bets.
+5. The recipient can also click **Sign in** in the header and enter their code from C. Guests who choose **Yes** or **No** see the invite prompt first. Signing in returns them to that market and side if betting is still open.
+6. HKD stakes start at HKD 50. Use the up and down buttons or arrow keys to adjust by HKD 50, or type a custom amount with up to two decimal places. The default and arrow controls respect market limits and available shares. Only **Place bet** submits the stake. **My activity** shows recorded bets.
 
 Column E uses the same code as C. To revoke access, clear only C. The link disappears and previous sessions fail their next server check. Keep the ID and name for historical bets. Replacing C with a fresh unique code updates E automatically. Leave the formulas in E intact. For a Sheet created before invite links, run **PolySteven → Set up this spreadsheet** once after updating the script to set up E and F.
 
