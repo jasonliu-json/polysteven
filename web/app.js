@@ -1204,7 +1204,7 @@
     });
   }
 
-  function openBet(event, side, stake = '', updates = {}) {
+  function openBet(event, side, stake = '', updates = { checked: true }) {
     if (!event || Market.status(event) !== 'open') return;
     if (!snapshot.user || (pagesSite && !session)) return promptToJoin(event, side, stake);
     const requestId = newId();
@@ -1260,12 +1260,13 @@
       if (cents > capacity) throw new Error('Your stake exceeds the available shares.');
       if (cents < minimum || cents > maximum) throw new Error('Enter a stake within the market’s bet limits.');
       const signup = { checked: values.has('subscribe'), email: String(values.get('email') || '').trim() };
-      if (signup.checked && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signup.email)) {
+      const subscribe = signup.checked && signup.email !== '';
+      if (subscribe && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signup.email)) {
         throw new Error('Enter a valid email address or uncheck Subscribe.');
       }
       try {
         snapshot = await api('bet', { id: requestId, eventId: event.id, side, cents, entryPriceCents,
-          ...(signup.checked ? { subscriptionEmail: signup.email } : {}) });
+          ...(subscribe ? { subscriptionEmail: signup.email } : {}) });
       } catch (error) {
         if (sessionExpired(error) && snapshot && !snapshot.user && !modal.open) {
           return promptToJoin(event, side, values.get('amount'));
@@ -1280,7 +1281,7 @@
         return;
       }
       let message = 'Bet recorded.';
-      if (signup.checked) {
+      if (subscribe) {
         message = snapshot.subscriptions?.includes(event.id) ? 'Bet recorded. Subscribed to event updates.'
           : 'Bet recorded. Email signup failed. You can subscribe under Email updates.';
       }

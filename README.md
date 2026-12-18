@@ -113,7 +113,7 @@ On a market page, enter an email address under **Email updates** and click **Sub
 
 You can also subscribe or unsubscribe under **My activity** beside **Remove bet**. If you have several bets on the same market, changing the subscription on any row updates them all. Your bets and subscriptions to other markets stay unchanged.
 
-When placing a bet on a market you haven’t subscribed to, check **Subscribe to event updates** and enter or confirm the email address. Leave it unchecked to bet without subscribing. A rejected bet never adds a subscription. If the bet succeeds but signup fails, subscribe on the market page without placing another bet.
+When you place a bet on a market you haven’t subscribed to, **Subscribe to event updates** is checked by default. The app subscribes the address shown when your bet is accepted. Uncheck the box or leave the address blank to bet without subscribing. A rejected bet never adds a subscription. If the bet succeeds but signup fails, subscribe on the market page without placing another bet.
 
 When you sign in, the app restores your subscriptions and prefills the most recent active address on the bet form, other market pages and **My activity**. The app uses signup timestamps, so sorting the Sheet won’t change the address. Edit the address before clicking **Subscribe** to use a different one for a particular market. Each event requires its own opt-in. Existing subscriptions keep their original destinations.
 
