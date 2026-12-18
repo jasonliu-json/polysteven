@@ -7,7 +7,8 @@ const SESSION_REFRESH_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * SESSION_REFRESH_MS;
 const SITE_KEY_HASH = 'POLYSTEVEN_SITE_KEY_HASH';
 const PUBLIC_SITE_ENABLED = 'POLYSTEVEN_PUBLIC_SITE_ENABLED';
-const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'inviteMember', 'setSubscription', 'bet', 'removeBet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
+const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'inviteMember', 'chatHistory', 'postChat', 'setSubscription', 'bet', 'removeBet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
+const CHAT_COLUMNS = ['Event ID', 'Sent at (PST)', 'Participant ID', 'Name', 'Message'];
 const SUBSCRIPTION_COLUMNS = ['Event ID', 'Subscriber', 'Email', 'Subscribed at (PST)', 'Market'];
 const EVENT_HEADERS = {
   id: 'ID', title: 'Question', category: 'Category', closes: 'Closes at (PST)', currency: 'Currency',
@@ -56,14 +57,14 @@ function doPost(request) {
         const users = events.some(event => event.showBettors)
           ? rows_(spreadsheet.getSheetByName('Participants'), 2).map(([id, name]) => ({ id, name }))
           : [];
-        return { ...Market.browse(events, users, now), ...subscriptionState_(spreadsheet, null, body.input) };
+        return { ...Market.browse(events, users, now), ...chatState_(spreadsheet, events, null), ...subscriptionState_(spreadsheet, null, body.input) };
       }) });
     }
     if (!SITE_ACTIONS.includes(body.action)) return siteResponse_({ error: 'Unknown action.' });
     if (body.action === 'setSubscription' && body.credential === '') {
       return siteResponse_({ result: withLock_(() => setSubscription_(spreadsheet_(), null, body.input)) });
     }
-    if (!localSite && body.action !== 'signIn' &&
+    if (!localSite && body.action !== 'signIn' && body.action !== 'chatHistory' &&
         (typeof body.credential !== 'string' || !SESSION_PATTERN.test(body.credential))) {
       return siteResponse_({ error: 'Your sign-in expired. Enter your invite code again.' });
     }
@@ -101,6 +102,7 @@ function setupForecast_() {
   const code = withLock_(() => {
     if (properties.getProperty(FORECAST_SHEET_KEY)) {
       prepareInviteLinks_(spreadsheet.getSheetByName('Participants'));
+      prepareChat_(spreadsheet);
       prepareSubscriptions_(spreadsheet);
       return '';
     }
@@ -109,6 +111,7 @@ function setupForecast_() {
     index.getRange('D2:D').setNumberFormat('@').setNote(PST_DEADLINE_NOTE);
     const users = makeTab_(spreadsheet, 'Participants', USER_COLUMNS);
     prepareInviteLinks_(users);
+    prepareChat_(spreadsheet);
     prepareSubscriptions_(spreadsheet);
     prepareLogView_(spreadsheet);
     const organizer = rows_(users, USER_COLUMNS.length).find(row => row[3] === true);
@@ -247,6 +250,11 @@ function draftDeadline_(value, sheetZone) {
 }
 
 function marketRequest(credential, action, input) {
+  if (action === 'chatHistory') {
+    const book = spreadsheet_();
+    requireChatEvent_(book, input?.eventId);
+    return chatPage_(chatRows_(book), input.eventId, input.before);
+  }
   const hasInvite = typeof credential === 'string' && INVITE_PATTERN.test(credential);
   const hasSession = typeof credential === 'string' && SESSION_PATTERN.test(credential);
   if (action === 'signIn' && !hasInvite) throw new Error('Enter a valid invite code.');
@@ -264,6 +272,10 @@ function marketRequest(credential, action, input) {
     // Invite authentication still works for pages left open before the update.
     const person = hasSession ? sessionUser_(properties, credential, users) : users.find(user => user.invite === credential);
     if (!person) throw new Error('Your invite code is invalid.');
+    if (action === 'postChat') {
+      if (!hasSession) throw new Error('Sign in to send a message.');
+      return postChat_(spreadsheet, person, input);
+    }
     if (action === 'setSubscription') {
       if (!hasSession) throw new Error('Sign in again to manage updates.');
       return setSubscription_(spreadsheet, person, input);
@@ -283,6 +295,7 @@ function marketRequest(credential, action, input) {
     const data = { users, events, archivedEvents };
     const state = () => ({
       ...Market.publicState(data, person.id, now),
+      ...chatState_(spreadsheet, events, person),
       ...subscriptionState_(spreadsheet, person, input)
     });
     if (action === 'signIn') {
@@ -299,6 +312,89 @@ function marketRequest(credential, action, input) {
     }
     return state();
   });
+}
+
+// Each message keeps the participant's public name at posting time. Only the
+// server sees the participant ID, used for the rolling account-wide limit.
+function prepareChat_(book) {
+  const sheet = makeTab_(book, 'Market chat', CHAT_COLUMNS);
+  [305, 245, 305, 180, 480].forEach((width, i) => sheet.setColumnWidth(i + 1, width));
+  sheet.getRange('A2:E').setNumberFormat('@');
+  return sheet;
+}
+
+function chatRows_(book) {
+  const sheet = book.getSheetByName('Market chat');
+  if (!sheet) return [];
+  const [headers, ...rows] = sheet.getDataRange().getValues();
+  if (CHAT_COLUMNS.some((name, i) => headers[i] !== name)) throw new Error('Check the Market chat headings.');
+  return rows.filter(row => row[0] && Number.isFinite(Date.parse(row[1])) && row[2]);
+}
+
+function chatNextAt_(rows, person) {
+  let next = 0;
+  if (person) {
+    for (const [, at, author] of rows) {
+      if (author === person.id) next = Math.max(next, Date.parse(at) + 3600000);
+    }
+  }
+  return next;
+}
+
+function publicMessage_([, at, , name, text]) {
+  return { at: asIso_(at), name: String(name), text: String(text) };
+}
+
+function chatState_(book, events, person) {
+  const rows = chatRows_(book);
+  const chats = Object.create(null);
+  for (const event of events) chats[event.id] = { count: 0, latest: [] };
+  for (const row of rows) {
+    const chat = chats[row[0]];
+    if (!chat || row[4] === '') continue;
+    chat.count++;
+    chat.latest.push(row);
+    if (chat.latest.length > 3) chat.latest.shift();
+  }
+  for (const chat of Object.values(chats)) chat.latest = chat.latest.map(publicMessage_);
+  return { chats, chatNextAt: chatNextAt_(rows, person) };
+}
+
+function chatPage_(rows, eventId, before) {
+  const messages = rows.filter(row => row[0] === eventId && row[4] !== '');
+  const end = Number.isSafeInteger(before) && before >= 0 ? Math.min(before, messages.length) : messages.length;
+  const start = Math.max(0, end - 60);
+  return { count: messages.length, start, messages: messages.slice(start, end).map(publicMessage_) };
+}
+
+function requireChatEvent_(book, eventId) {
+  const index = book.getSheetByName('Events');
+  const { columns } = eventIndexLayout_(index);
+  if (typeof eventId !== 'string' || !eventId || !rows_(index, columns.id).some(row => row[columns.id - 1] === eventId)) {
+    throw new Error('This market is no longer available.');
+  }
+}
+
+// Only called after session verification, inside the same script lock as the
+// append. Opening another browser or posting on another market cannot bypass it.
+function postChat_(book, person, input) {
+  const text = typeof input?.text === 'string' ? input.text.trim() : '';
+  if (!text || text.length > 400 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text)) {
+    throw new Error('Enter a message of up to 400 characters.');
+  }
+  if (/fcs?_[a-f0-9]{32}/i.test(text)) throw new Error('Keep private invite codes and sign-in links out of public chat.');
+  const eventId = input.eventId;
+  requireChatEvent_(book, eventId);
+  const rows = chatRows_(book);
+  const next = chatNextAt_(rows, person);
+  const now = Date.now();
+  if (now < next) return { limited: true, chatNextAt: next };
+  const sheet = book.getSheetByName('Market chat') || prepareChat_(book);
+  const row = [eventId, pstStamp_(now), person.id, person.name, text];
+  sheet.appendRow(row.map(value => cellText_(String(value))));
+  SpreadsheetApp.flush();
+  rows.push(row);
+  return { ...chatPage_(rows, eventId), chatNextAt: now + 3600000 };
 }
 
 function prepareSubscriptions_(spreadsheet) {

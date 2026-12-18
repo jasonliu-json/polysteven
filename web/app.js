@@ -193,6 +193,19 @@
       storage('localStorage', demoKey, JSON.stringify(demoData));
     }
     const user = demoData.users[0];
+    // Offline sample markets use one local demo account and never contact Sheets.
+    demoData.chats ||= {};
+    if (action === 'chatHistory' || action === 'postChat') {
+      const messages = demoData.chats[input.eventId] ||= [];
+      if (action === 'postChat') {
+        const now = Date.now();
+        if (demoData.chatNextAt > now) return { limited: true, chatNextAt: demoData.chatNextAt };
+        messages.push({ name: user.name, at: new Date(now).toISOString(), text: input.text.trim() });
+        demoData.chatNextAt = now + 3600000;
+        storage('localStorage', demoKey, JSON.stringify(demoData));
+      }
+      return { messages, count: messages.length, start: 0, chatNextAt: demoData.chatNextAt };
+    }
     if (action === 'previewResolution') return Market.previewResolution(demoData, user, input);
     if (action !== 'state') {
       const change = Market.apply(demoData, user, action, input);
@@ -208,7 +221,9 @@
         storage('localStorage', demoKey, JSON.stringify(demoData));
       }
     }
-    return Market.publicState(demoData, user.id);
+    const chats = Object.fromEntries(Object.entries(demoData.chats).map(([id, messages]) =>
+      [id, { count: messages.length, latest: messages.slice(-3) }]));
+    return { ...Market.publicState(demoData, user.id), chats, chatNextAt: demoData.chatNextAt };
   }
 
   function announce(message) {
@@ -252,12 +267,13 @@
       <p class="form-error" role="alert">${html(message)}</p><button class="button primary" type="submit">Sign in</button></form>`;
   }
 
-  function openSignIn(message = '') {
+  function openSignIn(message = '', chatId = '') {
     showModal(message ? 'Invite link failed' : 'Sign in',
       `<p class="dialog-text muted">${html(message || 'Enter your private invite code.')}</p>${signinForm('', 'dialog-signin')}`);
     requestSubmit(el('dialog-signin'), async fields => {
       await signIn(String(fields.get('invite')).trim());
-      modal.close();
+      if (chatId && eventFor(chatId)) openChat(eventFor(chatId));
+      else modal.close();
       announce('Signed in as ' + snapshot.user.name);
     });
   }
@@ -393,12 +409,235 @@
     return `${community ? '' : icon(event)}<span class="category">${label}</span>`;
   }
 
+  const chatIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M8 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-6l-5 3z"/><path d="M7 9h10M7 13h7"/></svg>';
+  const chatReadKey = id => 'polysteven-chat-read:' + (snapshot.user?.id || 'guest') + ':' + id;
+  const chatTime = new Intl.DateTimeFormat('en-US', { timeZone: pst.timeZone, hour: 'numeric', minute: '2-digit' });
+
+  function chatButton(event, preview = false) {
+    const { count, latest } = snapshot.chats?.[event.id] || { count: 0, latest: [] };
+    const unread = Math.max(0, count - Number(storage('localStorage', chatReadKey(event.id)) || 0));
+    const badge = unread ? `<span class="chat-new"><i class="dot"></i>${unread} new</span>` : '';
+    const label = 'Market chat and activity for ' + event.title + ' — ' + count + (count === 1 ? ' message' : ' messages') +
+      (unread ? ', ' + unread + ' unread' : '');
+    const attrs = `type="button" data-chat="${html(event.id)}" aria-label="${html(label)}" aria-haspopup="dialog"`;
+    if (!preview) return `<button ${attrs} class="chat-link">${chatIcon}${count}${badge}</button>`;
+    const lines = latest.map(message => `<span class="chat-preview-line">
+      <strong>${html(message.name)}</strong><span dir="auto">${html(message.text)}</span>
+      <time title="${date(message.at, true)}">${chatTime.format(new Date(message.at))} PST</time></span>`).join('');
+    return `<button ${attrs} class="chat-preview">
+      <span class="chat-heading">${chatIcon}Chat &amp; activity <span class="count">${count}</span>${badge}
+        <svg class="chat-chevron" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6" stroke="currentColor" fill="none" stroke-width="2"/></svg></span>
+      ${lines || '<span class="chat-prompt">View activity or start the conversation</span>'}</button>`;
+  }
+
+  function refreshChatButtons() {
+    app.querySelectorAll('[data-chat]').forEach(button => {
+      const event = eventFor(button.dataset.chat);
+      if (!event) return;
+      const next = document.createElement('template');
+      next.innerHTML = chatButton(event, button.classList.contains('chat-preview'));
+      const updated = next.content.firstElementChild;
+      button.setAttribute('aria-label', updated.getAttribute('aria-label'));
+      button.replaceChildren(...updated.childNodes);
+    });
+  }
+
+  function chatRow(message) {
+    return `<li class="chat-message">
+      <div><strong>${html(message.name)}</strong><time>${date(message.at, true)}</time></div>
+      <p dir="auto">${html(message.text)}</p></li>`;
+  }
+
+  function activityRow(event, entry) {
+    const allocated = entry.action === 'Allocated';
+    const sign = entry.action === 'Removed' ? '−' : '+';
+    const color = entry.side === 'YES' ? 'pill-yes' : entry.side === 'NO' ? 'pill-no' : '';
+    const side = color ? `<strong class="${color}">${entry.side === 'YES' ? 'Yes' : 'No'}</strong> ` : '';
+    const description = allocated ? 'received opening ' + side + 'shares' :
+      (entry.action === 'Removed' ? 'removed' : 'added') + ' a ' + side + 'bet';
+    const changes = [];
+    if (entry.cents != null) changes.push(sign + amount(entry.cents, event));
+    if (entry.microshares != null) changes.push(sign + formatShares(entry.microshares) + ' shares' +
+      (entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''));
+    return `<li class="chat-activity">
+      <p><strong>${html(entry.name || 'A bettor')}</strong> ${description}
+        <strong class="${color}">${changes.join(' · ')}</strong></p>
+      <time>${date(entry.at, true)}</time></li>`;
+  }
+
+  let activeChat;
+  function openChat(event) {
+    if (!event) return;
+    const id = event.id;
+    snapshot.chats ||= {};
+    const preview = snapshot.chats[id] || { count: 0, latest: [] };
+    const compose = snapshot.user ? `<form id="chat-form">
+      <div class="chat-compose"><textarea name="text" class="field" aria-label="Public message" placeholder="Write a public message…" maxlength="400" rows="2" required></textarea>
+      <button type="submit" class="button primary">Send</button></div>
+      <p id="chat-limit" class="muted"></p></form>` :
+      '<button type="button" class="button primary" id="chat-signin">Sign in to post</button>';
+    showModal('Market chat', `<p class="chat-event">${html(event.title)}</p>
+      <div class="chat-filters" role="group" aria-label="Show messages">
+        <button type="button" class="filter" aria-pressed="true" id="chat-all">Chat &amp; activity</button>
+        <button type="button" class="filter" aria-pressed="false" id="chat-only">Chat only</button>
+      </div>
+      <div id="chat-thread" tabindex="0" aria-label="Public messages">
+        <button type="button" class="button" id="chat-older" hidden>Load earlier messages</button>
+        <ol id="chat-list" aria-live="polite"></ol>
+        <p class="chat-empty muted" id="chat-empty">No messages yet. Start the conversation.</p>
+      </div>
+      <div class="chat-footer"><p id="chat-error" class="form-error" role="alert"></p>
+        <button type="button" class="button" id="chat-retry" hidden>Retry</button>${compose}</div>`);
+    const thread = el('chat-thread'), list = el('chat-list'), older = el('chat-older');
+    const error = el('chat-error'), retry = el('chat-retry'), form = el('chat-form');
+    const current = () => modal.open && thread.isConnected && Boolean(snapshot);
+    const atBottom = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 30;
+    let messages = preview.latest, start = preview.count - messages.length, chatOnly = false;
+    let loading = false, sending = false, sequence = 0;
+    const markRead = () => {
+      if (!current() || document.hidden || !atBottom()) return;
+      const count = start + messages.length;
+      const key = chatReadKey(id);
+      if (Number(storage('localStorage', key) || 0) === count) return;
+      storage('localStorage', key, String(count));
+      refreshChatButtons();
+    };
+    function showThread(scroll = 'bottom') {
+      const oldHeight = thread.scrollHeight, top = thread.scrollTop;
+      const rows = messages.map(message => ({ at: message.at, markup: chatRow(message) }));
+      if (!chatOnly) {
+        for (const entry of event.log || []) rows.push({ at: entry.at, markup: activityRow(event, entry) });
+        rows.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      }
+      list.innerHTML = rows.map(row => row.markup).join('');
+      el('chat-empty').hidden = rows.length > 0;
+      older.hidden = !start;
+      if (scroll === 'bottom') thread.scrollTop = thread.scrollHeight;
+      else thread.scrollTop = scroll === 'earlier' ? top + thread.scrollHeight - oldHeight : top;
+      markRead();
+    }
+
+    function applyPage(page, sent = false) {
+      const pinned = sent || atBottom();
+      const overlap = start + messages.length - page.start;
+      if (page.start < start || overlap < 0 || overlap > page.messages.length) {
+        messages = page.messages;
+        start = page.start;
+      } else {
+        messages = messages.slice(0, page.start - start).concat(page.messages);
+      }
+      snapshot.chats[id] = { count: page.count, latest: messages.slice(-3) };
+      showThread(pinned ? 'bottom' : 'stay');
+      refreshChatButtons();
+    }
+
+    function sync(nextEvent) {
+      if (!nextEvent) return modal.close();
+      const changed = JSON.stringify(event.log) !== JSON.stringify(nextEvent.log);
+      event = nextEvent;
+      const latest = snapshot.chats?.[id];
+      if (!latest) return;
+      const count = start + messages.length;
+      if (latest.count < count || latest.count > count + 3) load();
+      else if (latest.count !== count) applyPage({ ...latest, start: latest.count - latest.latest.length, messages: latest.latest });
+      else if (changed && !chatOnly) showThread(atBottom() ? 'bottom' : 'stay');
+      updateLimit();
+    }
+
+    function updateLimit() {
+      if (!form) return;
+      const seconds = Math.ceil(((snapshot.chatNextAt || 0) - Date.now()) / 1000);
+      const locked = seconds > 0;
+      const field = form.elements.text;
+      field.disabled = locked;
+      field.readOnly = sending;
+      const button = form.querySelector('button');
+      button.disabled = locked || sending || !field.value.trim();
+      const title = sending ? 'Sending…' : 'Send';
+      if (button.textContent !== title) button.textContent = title;
+      const note = locked
+        ? 'Next message in ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+        : (live ? 'Public' : 'Demo') + ' · One message per hour across all markets';
+      if (el('chat-limit').textContent !== note) el('chat-limit').textContent = note;
+    }
+    async function load(earlier = false) {
+      if (!current() || sending || loading || document.hidden) return;
+      const token = ++sequence;
+      loading = true;
+      retry.hidden = true;
+      older.disabled = true;
+      try {
+        const page = await api('chatHistory', earlier ? { eventId: id, before: start } : { eventId: id });
+        if (!current() || sequence !== token) return;
+        if (earlier) {
+          messages = page.messages.concat(messages);
+          start = page.start;
+          showThread('earlier');
+        } else applyPage(page);
+        if (error.dataset.read) error.textContent = '';
+      } catch (failure) {
+        if (!current() || sequence !== token) return;
+        error.dataset.read = 'true';
+        error.textContent = errorText(failure);
+        retry.hidden = false;
+      } finally {
+        loading = false;
+        older.disabled = false;
+      }
+    }
+    for (const button of [el('chat-all'), el('chat-only')]) {
+      button.addEventListener('click', () => {
+        chatOnly = button.id === 'chat-only';
+        el('chat-all').setAttribute('aria-pressed', String(!chatOnly));
+        el('chat-only').setAttribute('aria-pressed', String(chatOnly));
+        showThread();
+      });
+    }
+    thread.addEventListener('scroll', markRead);
+    older.addEventListener('click', () => load(true));
+    retry.addEventListener('click', () => load());
+    if (form) {
+      form.elements.text.addEventListener('input', updateLimit);
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (sending || waiting || !form.elements.text.value.trim()) return;
+        sequence++;
+        sending = true;
+        waiting++;
+        refreshId++;
+        updateLimit();
+        error.textContent = '';
+        delete error.dataset.read;
+        try {
+          const page = await api('postChat', { eventId: id, text: form.elements.text.value });
+          if (!current()) return;
+          snapshot.chatNextAt = page.chatNextAt;
+          if (page.limited) error.textContent = 'You can post once per hour across all markets.';
+          else {
+            form.reset();
+            applyPage(page, true);
+          }
+        } catch (failure) {
+          error.textContent = errorText(failure);
+        } finally {
+          sending = false;
+          waiting--;
+          if (current()) updateLimit();
+        }
+      });
+    } else el('chat-signin').addEventListener('click', () => openSignIn('', id));
+    showThread();
+    updateLimit();
+    activeChat = { id, current, sync, updateLimit, markRead };
+    load();
+  }
+
   function marketCard(event) {
     const open = Market.status(event) === 'open';
     const labels = homeCategory(event, true) + (open ? '' : badge(event));
     return `<article class="card">${labels ? `<div class="card-top">${labels}</div>` : ''}
       <h3><a href="${eventLink(event)}">${html(event.title)}</a></h3>
-      <div class="card-meta"><span>${amount(pool(event), event, true)} pool</span><span>${closingLabel(event)}</span></div>
+      <div class="card-meta"><span>${amount(pool(event), event, true)} pool</span><span>${closingLabel(event)}</span>${chatButton(event)}</div>
       ${open ? trades(event) : `<a class="button card-link" href="${eventLink(event)}">${event.outcome ? outcomeLabel(event.outcome) + (snapshot.user ? ' · View settlement' : ' · View market') : 'View market'}</a>`}</article>`;
   }
 
@@ -435,7 +674,7 @@
     app.innerHTML = `<div class="intro"><h1>Open markets</h1></div>
       <div id="featured">${featured ? `<section class="hero" aria-label="Featured market"><div class="hero-copy">
         <h2><a href="${eventLink(featured)}">${html(featured.title)}</a></h2>
-        <div class="hero-meta">${homeCategory(featured)}<span>${closingLabel(featured)}</span><span>${amount(pool(featured), featured, true)} pool</span></div>
+        <div class="hero-meta">${homeCategory(featured)}<span>${closingLabel(featured)}</span><span>${amount(pool(featured), featured, true)} pool</span>${chatButton(featured)}</div>
         ${trades(featured)}${supplyLabel(featured)}</div>${chart(featured)}</section>` : ''}</div>
       <section class="market-section" aria-labelledby="market-heading"><h2 class="section-title" id="market-heading">All markets</h2>
         <div class="market-controls"><div class="filters" role="group" aria-label="Filter by market status">
@@ -444,31 +683,6 @@
         <div class="grid" id="market-grid"></div></section>`;
     renderCards();
     el('search').addEventListener('input', event => { query = event.target.value; renderCards(); });
-  }
-
-  function activityLog(event) {
-    const rows = (event.log || []).map(entry => {
-      const allocated = entry.action === 'Allocated';
-      const added = entry.action !== 'Removed';
-      const sign = added ? '+' : '−';
-      const color = entry.side === 'YES' ? 'pill-yes' : entry.side === 'NO' ? 'pill-no' : '';
-      const side = color ? `<strong class="${color}">${entry.side === 'YES' ? 'Yes' : 'No'}</strong> ` : '';
-      const description = allocated ? 'received opening ' + side + 'shares' :
-        (added ? 'added' : 'removed') + ' a ' + side + 'bet';
-      return `<li>
-        <div class="log-description"><strong>${html(entry.name || 'A bettor')}</strong> ${description}</div>
-        ${allocated && entry.microshares != null ? `<div class="log-change"><strong class="${color}">+${formatShares(entry.microshares)} shares</strong></div>`
-          : entry.cents != null ? `<div class="log-change">
-          <strong class="${color}">${sign}${amount(entry.cents, event)}</strong>
-          ${entry.microshares ? `<div class="log-shares ${color}">${sign}${formatShares(entry.microshares)} shares${entry.entryPriceCents ? ' at ' + amount(entry.entryPriceCents, event) : ''}</div>` : ''}
-        </div>` : ''}
-        <time class="meta" datetime="${html(entry.at)}">${date(entry.at, true)}</time>
-      </li>`;
-    });
-    return `<section class="panel event-log" aria-label="Event log">
-      <h2>Event log</h2>
-      ${rows.length ? `<ol class="list">${rows.join('')}</ol>` : '<p class="muted">No activity yet.</p>'}
-    </section>`;
   }
 
   function betList(items, includeMarket = false) {
@@ -610,6 +824,7 @@
       <div class="detail-heading"><div class="card-top">${icon(event)}<span class="category">${categoryLabel(event)}</span>${badge(event)}</div>
         <h1>${html(event.title)}</h1><div class="hero-meta"><span>${state === 'open' ? 'Closes' : 'Closed'} ${date(event.closesAt, true)}</span>
         <span>${amount(pool(event), event)} pool</span><span>${event.bettorCount} ${event.bettorCount === 1 ? 'bettor' : 'bettors'}</span></div></div>
+      ${chatButton(event, true)}
       <div class="detail"><div class="stack"><section class="panel"><h2>Pool history</h2>${chart(event, 'detail-chart')}</section>
         <section class="panel"><h2>Resolution rules</h2><p class="rules muted">${html(event.rules)}</p></section>
         ${bettorPanel(event, user?.admin)}
@@ -628,8 +843,7 @@
             ${user?.admin ? `<button class="button primary" type="button" data-resolve="${html(event.id)}">Resolve market</button>` : ''}` : ''}
         </section>
           ${user ? `<section class="panel"><h2>Your bets</h2>${betList(bets)}</section>` : ''}
-          ${live ? updatesPanel(event) : ''}</div></div>
-      ${activityLog(event)}`;
+          ${live ? updatesPanel(event) : ''}</div></div>`;
     if (live) bindUpdates(event);
   }
 
@@ -1066,6 +1280,7 @@
     const button = click.target.closest('button');
     if (!button) return;
     const data = button.dataset;
+    if (data.chat) openChat(eventFor(data.chat));
     if (data.bet) openBet(eventFor(data.bet), data.side);
     if (data.removeBet) confirmRemoval(eventFor(data.event), data.removeBet);
     if (data.resolve) openResolve(eventFor(data.resolve));
@@ -1108,6 +1323,7 @@
   window.addEventListener('resize', redraw);
   const hasInvite = () => siteApi && /^#invite(?:\/|$)/.test(window.location.hash);
   window.addEventListener('hashchange', () => {
+    if (activeChat?.current() && !waiting) modal.close();
     if (hasInvite()) {
       // Isolate a new account from an in-flight form submission.
       if (waiting) window.location.reload();
@@ -1119,6 +1335,7 @@
     app.focus({ preventScroll: true });
   });
   window.addEventListener('storage', event => {
+    if (snapshot && event.key?.startsWith('polysteven-chat-read:')) refreshChatButtons();
     if (event.key === sessionKey && session && event.oldValue === session && event.newValue !== session) {
       clearSession();
     }
@@ -1130,15 +1347,20 @@
   }
 
   async function refresh() {
-    if (!snapshot || !live || waiting || modal.open || document.hidden || editingPage()) return;
+    const chat = activeChat?.current() ? activeChat : null;
+    if (!snapshot || !live || waiting || (modal.open && !chat) || document.hidden || (!chat && editingPage())) return;
     const id = ++refreshId;
     try {
       const next = await api('state');
-      if (id !== refreshId || waiting || modal.open) return;
-      if (editingPage()) return;
+      if (id !== refreshId || waiting || (modal.open && chat !== activeChat)) return;
+      if (modal.open && !chat?.current()) return;
+      if (!modal.open && editingPage()) return;
       const changed = JSON.stringify(next) !== JSON.stringify(snapshot);
       snapshot = next;
-      if (changed) render();
+      if (changed) {
+        render();
+        if (chat?.current()) chat.sync(eventFor(chat.id));
+      }
     } catch { /* The next refresh can retry a connection failure. */ }
   }
 
@@ -1213,6 +1435,14 @@
     }
   }
   if (live) window.setInterval(refresh, 40000);
+  window.setInterval(() => {
+    if (!activeChat?.current() || document.hidden) return;
+    activeChat.updateLimit();
+    activeChat.markRead();
+  }, 1000);
+  modal.addEventListener('close', () => {
+    if (activeChat && !activeChat.current()) activeChat = undefined;
+  });
   window.setInterval(() => {
     if (snapshot && !waiting && !modal.open && displayedStatuses !== marketStatuses() && !editingPage()) render();
   }, 5000);

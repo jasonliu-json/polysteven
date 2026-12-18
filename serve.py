@@ -16,7 +16,7 @@ PROJECT = Path(__file__).resolve().parent
 COOKIE = "polysteven_session"
 SESSION = re.compile(r"fcs_[a-f0-9]{64}")
 INVITE = re.compile(r"fc_[a-f0-9]{32}")
-ACTIONS = {"state", "signIn", "signOut", "inviteMember", "setSubscription", "bet", "removeBet", "previewResolution", "resolve", "settle", "setBettorVisibility", "setBetLimits"}
+ACTIONS = {"state", "signIn", "signOut", "inviteMember", "postChat", "chatHistory", "setSubscription", "bet", "removeBet", "previewResolution", "resolve", "settle", "setBettorVisibility", "setBetLimits"}
 MAX_AGE = 90 * 86400
 
 
@@ -76,7 +76,7 @@ class Site(BaseHTTPRequestHandler):
             return self.send_json({"error": "Not found."}, HTTPStatus.NOT_FOUND)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 2048 or self.headers.get_content_type() != "application/json":
+            if not 0 < size <= 4096 or self.headers.get_content_type() != "application/json":
                 raise ValueError("Invalid request size or content type")
             body = json.loads(self.rfile.read(size))
             action = body["action"]
@@ -103,7 +103,7 @@ class Site(BaseHTTPRequestHandler):
                 if token:
                     self.call_sheet(action, token)
                 return self.send_json({"result": True}, cookie="")
-            if not token and action not in ("state", "setSubscription"):
+            if not token and action not in ("state", "chatHistory", "setSubscription"):
                 return self.send_json({"error": "Join with your invite code first."}, HTTPStatus.UNAUTHORIZED)
 
             result = self.call_sheet("browse" if not token and action == "state" else action, token, inputs)

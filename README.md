@@ -83,9 +83,17 @@ If there are active bets at midnight, all 100 shares are taken. If there are non
 
 While a market is open, members can remove their own whole bet under **Your bets** on the market page or **My activity**. Choose **Remove bet**, check the stake and shares, then **Confirm removal**. This reverses the original stake and releases all shares bought with that bet. A removed bet contributes to the history only. Other bettors keep their entry prices.
 
-Open a market and scroll to its **Event log** to review activity. Green indicates Yes and red indicates No for both additions and removals. The sign shows the direction of each change. Anyone can read these logs. All site timestamps, chart dates and organizer logs use Pacific Standard Time (PST, UTC−8) year-round. Market deadlines, bet records and settlement updates in Sheets use the equivalent ISO offset `-08:00`. When the organizer hides the bettor list, visitors see the time and action only. The organizer can still see the details.
+Open **Chat & activity** on an event to review the event log. Green indicates Yes and red indicates No for both additions and removals. The sign shows the direction of each change. Anyone can read these logs. All site timestamps, chart dates and organizer logs use Pacific Standard Time (PST, UTC−8) year-round. Market deadlines, bet records and settlement updates in Sheets use the equivalent ISO offset `-08:00`. When the organizer hides the bettor list, visitors see the time and action only. The organizer can still see the details.
 
 The private **Event log** tab combines the listed markets and shows changes in the market’s stake unit. Each event tab keeps the original row and appends a removal with the same bet ID, a new timestamp and negative changes. **Bet action** identifies additions and removals. **Share change** is in shares, and the stake and entry price are in hundredths of the market’s stake unit. Use the website to remove bets so both actions stay in the log.
+
+### Public market chat
+
+Open the speech bubble on a market card or select **Chat & activity** below an event title. The preview shows the latest three messages. The drawer opens from the right on desktop and from the bottom on phones. **Chat & activity** puts messages and the event log in chronological order. **Chat only** hides betting activity. Use **Load earlier messages** for older conversations. Both views are public, including after the result.
+
+- The number beside the bubble counts messages. The green **new** badge counts messages since you last viewed the end of this conversation in this browser. Read positions are separate for each market and signed-in account or guest. Activity entries never increment the badge. The page checks for updates about every 40 seconds while visible.
+- Sign in to post. Your display name, message and PST time will be public even if the organizer hides bettor names. Keep contact information and private links out of chat. Each account may post one message of up to 400 characters per rolling hour across all markets. The server checks this even across devices. The composer shows the remaining wait.
+- **Market chat** in the organizer Sheet stores event ID, send time, participant ID, posting name and message. Keep the original row order. To hide a message, clear just its Message cell and leave the timestamp and ID for the hourly limit. Archiving an event removes its chat from public browsing.
 
 ## 3. End betting and confirm an outcome
 
@@ -133,7 +141,7 @@ The **Events** and **Events archive** rows link to their event tabs by exact nam
 | [`docs/`](docs/) | Built site deployed on GitHub Pages from `main` |
 | [`serve.py`](serve.py) | Optional local website using the shared Sheet |
 
-Run `node tests/invites.cjs`, `node tests/member-invites.cjs`, `node tests/subscriptions.cjs` and `node tests/market.cjs` from the repository root to test with synthetic data.
+Run `node tests/chat.cjs`, `node tests/invites.cjs`, `node tests/member-invites.cjs`, `node tests/subscriptions.cjs` and `node tests/market.cjs` from the repository root to test with synthetic data.
 
 ### Build and publish GitHub Pages
 
@@ -146,7 +154,7 @@ Run `node tests/invites.cjs`, `node tests/member-invites.cjs`, `node tests/subsc
 
 1. Create a private Google Sheet owned by the organizer. Open **Extensions → Apps Script**.
 2. Copy [`Code.gs`](apps-script/Code.gs) into the project’s `Code.gs`. Add a script named `Market` and paste [`market.js`](market.js) into it. Run `python3 build.py` and paste `dist/index.html` into an Apps Script HTML file named `Index`. The Apps Script manifest is in [`apps-script/appsscript.json`](apps-script/appsscript.json).
-3. Save, reload the Sheet, and choose **PolySteven → Set up this spreadsheet**. Authorize the script when Google prompts you. The setup creates the **Events** and **Participants** tabs and the organizer invite.
+3. Save, reload the Sheet, and choose **PolySteven → Set up this spreadsheet**. Authorize the script when Google prompts you. The setup creates **Events**, **Participants**, **Market chat**, **Subscriptions**, the activity log and the organizer invite.
 4. Set the script property `POLYSTEVEN_PUBLIC_SITE_ENABLED` to `true`. Deploy as a web app that executes as the organizer and is accessible to **Anyone** for public browsing. The application checks invite codes for private actions. Use the resulting `/exec` URL when building the Pages site. [Apps Script web app setup](https://developers.google.com/apps-script/guides/web)
 
 ### Run locally
