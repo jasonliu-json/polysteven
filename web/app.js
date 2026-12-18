@@ -717,36 +717,37 @@
     });
   }
 
-  const hkdStepCents = 5000;
+  const hkdStops = [1000, 5000, 10000, 15000, 20000];
 
   function stakeControls(input, minimum, maximum) {
     const up = el('stake-up');
     const down = el('stake-down');
-    const clamp = cents => Math.max(minimum, Math.min(maximum, cents));
-    const nextUp = cents => clamp(cents === 1000 ? hkdStepCents : cents + hkdStepCents);
-    const sync = () => {
-      const cents = Market.parseStake(input.value);
-      up.disabled = cents !== null && cents >= maximum;
-      up.title = up.disabled ? 'Maximum stake reached' : 'Increase to HKD ' + (nextUp(cents ?? 0) / 100).toFixed(2);
-      up.setAttribute('aria-label', up.title);
-      down.disabled = cents === null || cents <= minimum;
-    };
-    const adjust = direction => {
-      if (waiting || (direction > 0 ? up : down).disabled) return;
-      const current = Market.parseStake(input.value) ?? 0;
-      const next = direction > 0 ? nextUp(current) : clamp(current - hkdStepCents);
-      input.value = (next / 100).toFixed(2);
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    };
-    up.addEventListener('click', () => adjust(1));
-    down.addEventListener('click', () => adjust(-1));
+    const stops = hkdStops.filter(cents => cents >= minimum && cents <= maximum);
+    const descending = stops.slice().reverse();
+    function bindArrow(button, direction, findTarget) {
+      const target = () => findTarget(Market.parseStake(input.value) ?? 0);
+      const sync = () => {
+        const next = target();
+        button.disabled = next === undefined;
+        button.title = button.disabled ? direction + ' unavailable' : direction + ' to HKD ' + (next / 100).toFixed(2);
+        button.setAttribute('aria-label', button.title);
+      };
+      button.addEventListener('click', () => {
+        const next = target();
+        if (waiting || next === undefined) return;
+        input.value = (next / 100).toFixed(2);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      input.addEventListener('input', sync);
+      sync();
+    }
+    bindArrow(up, 'Increase', current => stops.find(cents => cents > current));
+    bindArrow(down, 'Decrease', current => descending.find(cents => cents < current));
     input.addEventListener('keydown', e => {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault();
-      adjust(e.key === 'ArrowUp' ? 1 : -1);
+      (e.key === 'ArrowUp' ? up : down).click();
     });
-    input.addEventListener('input', sync);
-    sync();
   }
 
   function openBet(event, side, stake = '') {
@@ -760,7 +761,7 @@
     const maximum = Math.min(capacity, event.maxBetCents ?? Infinity);
     if (maximum < minimum) return onSuccess('Too few shares remain for the minimum bet.', event);
     const hkd = event.currency === 'HKD';
-    const initial = stake || (hkd ? (Math.max(minimum, Math.min(maximum, hkdStepCents)) / 100).toFixed(2) : '');
+    const initial = stake || (hkd ? (Math.max(minimum, Math.min(maximum, 5000)) / 100).toFixed(2) : '');
     showModal('Bet ' + (side === 'YES' ? 'Yes' : 'No'), `<p class="muted dialog-text">${html(event.title)}</p>
       <form class="form" id="bet-form"><div class="stake-field">
         <label for="stake-amount">${practice(event) ? 'Stake in points' : 'Stake in ' + html(event.currency)}</label>
@@ -769,7 +770,7 @@
             value="${html(initial)}" autocomplete="off" maxlength="15" ${limits ? 'aria-describedby="bet-limits"' : ''} autofocus>
           ${hkd ? `<button type="button" class="button" id="stake-up" aria-label="Increase stake">
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 13l6-6 6 6"/></svg></button>
-          <button type="button" class="button" id="stake-down" aria-label="Decrease by HKD 50" title="Decrease by HKD 50">
+          <button type="button" class="button" id="stake-down" aria-label="Decrease stake">
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button>` : ''}
         </div>
       </div>
