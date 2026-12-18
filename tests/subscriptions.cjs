@@ -11,7 +11,7 @@ const events = [['a', 'First event'], ['b', 'Second event']];
 const sheet = {
   getLastRow: () => rows.length + 1,
   getRange: (row, col, height, width) => {
-    assert.ok(width === 2 || width === 3);
+    assert.equal(width, 4);
     return { getValues: () => rows.map(r => r.slice(0, width)) };
   },
   appendRow: row => rows.push(row),
@@ -87,4 +87,82 @@ submit(alice, { eventId: 'b', subscribe: false });
 assert.equal(rows.length, 0);
 assert.equal(state(alice).savedEmail, '');
 assert.equal(state(bob).savedEmail, '');
-console.log('Passed event subscription, persistence, validation, privacy, isolation and unsubscribe tests.');
+
+// A single opt-out clears even legacy duplicate rows and same-browser guest
+// duplicates. Identical addresses owned by other accounts or browsers stay private.
+const otherGuest = 'c'.repeat(32);
+submit(alice);
+submit(alice);
+assert.equal(rows.length, 1);
+rows.push([...rows[0]], ['a', 'alice', form.email.toUpperCase()]);
+submit(null, { guestKey, email: form.email.toUpperCase() });
+submit(null, { guestKey: otherGuest });
+submit(bob);
+submit(alice, { eventId: 'b' });
+assert.deepEqual(state(alice).subscriptionEmails.a, [form.email]);
+submit(alice, { subscribe: false, guestKey });
+assert.deepEqual(status(alice), ['b']);
+assert.deepEqual(status(null, guestKey), []);
+assert.deepEqual(status(null, otherGuest), ['a']);
+assert.deepEqual(status(bob), ['a']);
+assert.equal(rows.length, 3);
+
+// Sorting the sheet, a stale participant cell and repeated use of the same
+// email must not override the newest remaining signup timestamp.
+rows.length = 0;
+rows.push(['b', 'alice', alternate, '2026-11-20T00:00:00-08:00'],
+  ['c', 'alice', memberEmail, '2026-11-15T00:00:00-08:00'],
+  ['a', 'alice', alternate, '2026-10-20T00:00:00-08:00']);
+people[0][1] = memberEmail;
+assert.equal(state(alice).savedEmail, alternate);
+submit(alice, { eventId: 'b', subscribe: false });
+assert.equal(state(alice).savedEmail, memberEmail);
+assert.equal(people[0][1], memberEmail);
+rows.length = 0;
+people[0][1] = '';
+
+// Exercise the signed-in bet request against in-memory event and subscription sheets.
+vm.runInContext(fs.readFileSync('market.js', 'utf8'), app);
+app.PropertiesService = { getScriptProperties: () => ({}) };
+app.withLock_ = work => work();
+app.spreadsheet_ = () => book;
+app.sessionUser_ = (_props, _token, users) => users[0];
+participants.getLastRow = () => people.length + 1;
+const cell = participants.getRange;
+participants.getRange = (row, col, height) => height
+  ? { getValues: () => people.map(([id]) => [id, id, '', false]) } : cell(row, col);
+const log = [];
+const markets = events.map(([id, title]) => ({
+  id, title, currency: 'HKD', category: 'Community', showBettors: true, bets: [], removedBets: [], ledger: {},
+  closesAt: '2099-01-01T00:00:00Z', outcome: '', sheet: { appendRow: row => log.push(row) }
+}));
+app.readEvents_ = () => markets;
+app.logColumns_ = () => ({ width: 13, price: 11, action: 12, shares: 13 });
+const request = (action, input) => app.marketRequest('fcs_' + '0'.repeat(64), action, input);
+const bet = { id: 'signup-test-bet-01', eventId: 'a', side: 'YES', cents: 5000,
+  entryPriceCents: request('state').events[0].entryPrices?.YES, subscriptionEmail: memberEmail };
+assert.throws(() => request('bet', { ...bet, subscriptionEmail: 'bad@domain' }), /valid email/);
+assert.throws(() => request('bet', { ...bet, cents: 0 }), /positive stake/);
+assert.equal(log.length, 0);
+assert.equal(rows.length, 0);
+const accepted = request('bet', bet);
+assert.equal(accepted.savedEmail, memberEmail);
+assert.equal(accepted.subscriptionEmails.a[0], memberEmail);
+assert.ok(!JSON.stringify([log, accepted.events]).includes(memberEmail));
+assert.equal(log.length, 1);
+request('bet', bet);
+assert.equal(rows.length, 1);
+request('setSubscription', { eventId: 'a', subscribe: false });
+assert.equal(request('bet', bet).subscriptions.length, 0);
+assert.equal(log.length, 1);
+const next = { ...bet, id: 'signup-test-bet-02', eventId: 'b',
+  entryPriceCents: request('state').events[1].entryPrices?.YES };
+assert.equal(request('bet', { ...next, subscriptionEmail: undefined }).subscriptions.length, 0);
+assert.equal(log.length, 2);
+sheet.appendRow = () => { throw new Error('Email storage unavailable'); };
+const failed = request('bet', { ...next, id: 'signup-test-bet-03',
+  entryPriceCents: request('state').events[1].entryPrices?.YES });
+assert.equal(log.length, 3);
+assert.equal(failed.subscriptions.length, 0);
+assert.equal(failed.events[1].myBets.length, 2);
+console.log('Passed subscription privacy, duplicate removal, newest email, optional bet signup and retry tests.');

@@ -113,11 +113,15 @@ On a market page, enter an email address under **Email updates** and click **Sub
 
 You can also subscribe or unsubscribe under **My activity** beside **Remove bet**. If you have several bets on the same market, changing the subscription on any row updates them all. Your bets and subscriptions to other markets stay unchanged.
 
-When you sign in, the app restores your subscriptions and prefills your saved email on other markets. Edit the address before clicking **Subscribe** to use a different one for a particular market. Each event requires its own opt-in. Existing subscriptions keep their original destinations.
+When placing a bet on a market you haven’t subscribed to, check **Subscribe to event updates** and enter or confirm the email address. Leave it unchecked to bet without subscribing. A rejected bet never adds a subscription. If the bet succeeds but signup fails, subscribe on the market page without placing another bet.
 
-In the private **Participants** tab, column G (**Email**) holds the most recently used subscription address and column H (**Subscribed markets**) lists the account’s signups automatically. Leave the formulas in H intact. When someone unsubscribes through the app, the saved email falls back to another active address or clears after the last subscription. Changing G alone changes the prefilled address. It never adds a subscription or redirects existing updates.
+When you sign in, the app restores your subscriptions and prefills the most recent active address on the bet form, other market pages and **My activity**. The app uses signup timestamps, so sorting the Sheet won’t change the address. Edit the address before clicking **Subscribe** to use a different one for a particular market. Each event requires its own opt-in. Existing subscriptions keep their original destinations.
 
-Guest subscriptions are separate. Manage them while signed out in the original browser. Clearing site data removes guest access to that subscription. The organizer can remove its row if needed.
+In the private **Participants** tab, column G (**Email**) holds the most recently used subscription address and column H (**Subscribed markets**) lists the account’s signups automatically. Leave the formulas in H intact. When someone unsubscribes through the app, the saved email falls back to another active address or clears after the last subscription. Column G is a fallback when there are no active signups. Editing it never adds a subscription or redirects existing updates.
+
+One **Unsubscribe** clears all repeat signups for your account on that market. It also clears a matching guest signup for the same address and market if this browser still holds its guest key. Other accounts and markets are unaffected.
+
+Other guest subscriptions are separate. Manage them while signed out in the original browser. Clearing site data removes guest access to that subscription. The organizer can remove its row if needed.
 
 The private **Subscriptions** tab records the event ID, subscriber ID, email, signup time in PST, and market title. Guest IDs are hashed. Keep the tab private. The app collects signups for the organizer and does not automatically send mail. Use only the current addresses for the specific event and keep recipients private.
 

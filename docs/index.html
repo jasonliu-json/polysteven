@@ -222,6 +222,10 @@ dialog::backdrop { background: #060e10b8; backdrop-filter: blur(3px); }
 .form { display: grid; gap: 12px; }
 .form label { display: grid; gap: 5px; color: #dce6e3; font-weight: 600; font-size: .9rem; }
 .field { background: #10191a; color: var(--text); padding: 9px 10px; border: 1px solid #435657; border-radius: 8px; width: 100%; }
+.bet-updates { display: grid; gap: 7px; min-width: 0; }
+.bet-updates label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.bet-updates input[type=checkbox] { accent-color: var(--mint); margin: 0; width: 17px; height: 17px; }
+.bet-updates .field { min-width: 0; }
 .stake-field { display: grid; gap: 5px; min-width: 0; }
 .stake-row { display: flex; gap: 6px; }
 .stake-row input { min-width: 0; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -2079,7 +2083,7 @@ const Market = (() => {
     });
   }
 
-  function openBet(event, side, stake = '') {
+  function openBet(event, side, stake = '', updates = {}) {
     if (!event || Market.status(event) !== 'open') return;
     if (!snapshot.user || (pagesSite && !session)) return promptToJoin(event, side, stake);
     const requestId = newId();
@@ -2091,8 +2095,9 @@ const Market = (() => {
     if (maximum < minimum) return onSuccess('Too few shares remain for the minimum bet.', event);
     const hkd = event.currency === 'HKD';
     const initial = stake || (hkd ? (Math.max(minimum, Math.min(maximum, 5000)) / 100).toFixed(2) : '');
+    const offerUpdates = live && !snapshot.subscriptions?.includes(event.id);
     showModal('Bet ' + (side === 'YES' ? 'Yes' : 'No'), `<p class="muted dialog-text">${html(event.title)}</p>
-      <form class="form" id="bet-form"><div class="stake-field">
+      <form class="form" id="bet-form" novalidate><div class="stake-field">
         <label for="stake-amount">${practice(event) ? 'Stake in points' : 'Stake in ' + html(event.currency)}</label>
         <div class="stake-row">
           <input class="field" id="stake-amount" name="amount" required type="text" inputmode="decimal" placeholder="0.00"
@@ -2106,8 +2111,13 @@ const Market = (() => {
         ${limits ? `<p class="form-note muted" id="bet-limits">${html(limits)}</p>` : ''}
         ${Number.isFinite(capacity) ? `<p class="form-note">Available at this price · up to ${amount(maximum, event)}</p>` : ''}
         ${entryPriceCents ? `<p class="form-note">${amount(entryPriceCents, event)} per share · <output id="bet-shares"></output></p>
-          <p class="form-note muted">Your share count is locked when the bet is accepted. Winnings depend on the final share-priced pool.</p>` :
-          '<p class="form-note muted">Your stake is recorded now. Balances are calculated after the outcome is confirmed.</p>'}
+          <p class="form-note muted">Your share count is locked when the bet is accepted. Winnings depend on the final share-priced pool.</p>` : ''}
+        ${offerUpdates ? `<div class="bet-updates">
+          <label><input type="checkbox" name="subscribe" ${updates.checked ? 'checked' : ''}> Subscribe to event updates</label>
+          <input class="field" type="email" name="email" aria-label="Email address for event updates"
+            placeholder="Email address (optional)" value="${html(updates.email ?? snapshot.savedEmail)}"
+            maxlength="254" autocomplete="email" inputmode="email">
+        </div>` : ''}
         <p class="form-error" role="alert"></p><button class="button primary" type="submit">Place bet</button></form>`);
     const form = el('bet-form');
     const input = form.elements.amount;
@@ -2128,8 +2138,13 @@ const Market = (() => {
       if (!cents) throw new Error('Enter a positive amount with up to two decimal places.');
       if (cents > capacity) throw new Error('Your stake exceeds the available shares.');
       if (cents < minimum || cents > maximum) throw new Error('Enter a stake within the market’s bet limits.');
+      const signup = { checked: values.has('subscribe'), email: String(values.get('email') || '').trim() };
+      if (signup.checked && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signup.email)) {
+        throw new Error('Enter a valid email address or uncheck Subscribe.');
+      }
       try {
-        snapshot = await api('bet', { id: requestId, eventId: event.id, side, cents, entryPriceCents });
+        snapshot = await api('bet', { id: requestId, eventId: event.id, side, cents, entryPriceCents,
+          ...(signup.checked ? { subscriptionEmail: signup.email } : {}) });
       } catch (error) {
         if (sessionExpired(error) && snapshot && !snapshot.user && !modal.open) {
           return promptToJoin(event, side, values.get('amount'));
@@ -2139,11 +2154,19 @@ const Market = (() => {
         snapshot = await api('state');
         const latest = eventFor(event.id);
         if (!latest || Market.status(latest) !== 'open') return onSuccess('This market is closed for betting.', latest);
-        openBet(latest, side, values.get('amount'));
+        openBet(latest, side, values.get('amount'), signup);
         if (modal.open) el('bet-form').querySelector('.form-error').textContent = message;
         return;
       }
-      onSuccess('Bet recorded.', event);
+      let message = 'Bet recorded.';
+      if (signup.checked) {
+        message = snapshot.subscriptions?.includes(event.id) ? 'Bet recorded. Subscribed to event updates.'
+          : 'Bet recorded. Email signup failed. You can subscribe under Email updates.';
+      }
+      if (snapshot.subscriptionUnavailable) {
+        message = 'Bet recorded. Refresh to check your email subscription.';
+      }
+      onSuccess(message, event);
     });
   }
 

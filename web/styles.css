@@ -209,6 +209,10 @@ dialog::backdrop { background: #060e10b8; backdrop-filter: blur(3px); }
 .form { display: grid; gap: 12px; }
 .form label { display: grid; gap: 5px; color: #dce6e3; font-weight: 600; font-size: .9rem; }
 .field { background: #10191a; color: var(--text); padding: 9px 10px; border: 1px solid #435657; border-radius: 8px; width: 100%; }
+.bet-updates { display: grid; gap: 7px; min-width: 0; }
+.bet-updates label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.bet-updates input[type=checkbox] { accent-color: var(--mint); margin: 0; width: 17px; height: 17px; }
+.bet-updates .field { min-width: 0; }
 .stake-field { display: grid; gap: 5px; min-width: 0; }
 .stake-row { display: flex; gap: 6px; }
 .stake-row input { min-width: 0; font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }

@@ -296,10 +296,10 @@ function marketRequest(credential, action, input) {
     const archivedEvents = archive ? readEvents_(spreadsheet, archive,
       ({ id, currency, outcome }) => !activeIds.has(id) && currency !== 'PTS' && ['YES', 'NO'].includes(outcome)) : [];
     const data = { users, events, archivedEvents };
-    const state = () => ({
+    const state = preferences => ({
       ...Market.publicState(data, person.id, now, speakerKey_),
       ...chatState_(spreadsheet, events),
-      ...subscriptionState_(spreadsheet, person, input)
+      ...(preferences || subscriptionState_(spreadsheet, person, input))
     });
     if (action === 'signIn') {
       const snapshot = state();
@@ -309,8 +309,25 @@ function marketRequest(credential, action, input) {
     if (action !== 'state') {
       const change = Market.apply(data, person, action, input || {}, now);
       if (change) {
+        // Validate before recording. A retry of an accepted bet returns no
+        // change, so it cannot restore a subscription removed in the meantime.
+        const signup = action === 'bet' && input.subscriptionEmail
+          ? { eventId: change.event.id, subscribe: true, email: validSubscriptionEmail_(input.subscriptionEmail) }
+          : null;
+        if (signup && !hasSession) throw new Error('Sign in again to manage updates.');
         writeChange_(index, person, action, change);
         SpreadsheetApp.flush();
+        if (signup) {
+          let preferences;
+          try {
+            preferences = setSubscription_(spreadsheet, person, signup);
+          } catch {
+            // The bet is already recorded. Return its state even if email signup failed.
+            try { preferences = subscriptionState_(spreadsheet, person, input); }
+            catch { preferences = { subscriptions: [], subscriptionUnavailable: true }; }
+          }
+          return state(preferences);
+        }
       }
     }
     return state();
@@ -425,15 +442,12 @@ function prepareMemberEmail_(book) {
   ]]);
   members.setColumnWidth(7, 255).setColumnWidth(8, 390);
   members.getRange('G2:G').setNumberFormat('@');
-  const latest = new Map();
-  for (const [event, owner, email] of rows_(subscriptions, 3)) {
-    if (event && owner && email && !String(owner).startsWith('guest:')) latest.set(owner, String(email));
-  }
+  const latest = latestEmails_(rows_(subscriptions, 4));
   if (ids.length) {
     ids.forEach((id, i) => {
       if (!latest.has(id)) return;
       const cell = members.getRange(i + 2, 7);
-      if (cell.isBlank()) cell.setValue(cellText_(latest.get(id)));
+      if (cell.isBlank()) cell.setValue(cellText_(latest.get(id).address));
     });
     members.getRange(2, 8, ids.length, 1).setFormulas(ids.map(id => [id ? SUBSCRIBED_MARKETS : '']));
   }
@@ -458,6 +472,30 @@ function subscriberKeys_(person, input) {
   return keys;
 }
 
+function validSubscriptionEmail_(value) {
+  const email = typeof value === 'string' ? value.trim() : '';
+  if (email.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email) ||
+      email.startsWith('.') || email.includes('..') || email.includes('.@') || email.indexOf('@') > 64) {
+    throw new Error('Enter a valid email address.');
+  }
+  return email;
+}
+
+// Use signup time, even when the organizer has sorted the Sheet. Later rows
+// break ties and provide a fallback for old records with missing dates.
+function latestEmails_(rows) {
+  const latest = new Map();
+  for (const [event, owner, email, at] of rows) {
+    if (!event || !owner || !email) continue;
+    const time = new Date(at).getTime();
+    const rank = Number.isFinite(time) ? time : -Infinity;
+    if (!latest.has(owner) || rank >= latest.get(owner).rank) {
+      latest.set(owner, { rank, address: String(email).trim() });
+    }
+  }
+  return latest;
+}
+
 // Only a verified account or the browser holding the original guest key can
 // see its own destinations. Never attach addresses to shared market records.
 function subscriptionState_(spreadsheet, person, input) {
@@ -465,14 +503,18 @@ function subscriptionState_(spreadsheet, person, input) {
   if (!keys.length) return { subscriptions: [] };
   const sheet = spreadsheet.getSheetByName('Subscriptions');
   if (!sheet) return { subscriptions: [] };
+  const subscriptions = rows_(sheet, 4).filter(([id, owner, email]) => id && keys.includes(owner) && email);
   const subscriptionEmails = Object.create(null);
-  for (const [id, owner, email] of rows_(sheet, 3)) {
-    if (!id || !keys.includes(owner)) continue;
+  for (const [id, , email] of subscriptions) {
     const addresses = subscriptionEmails[id] || (subscriptionEmails[id] = []);
-    if (email && !addresses.includes(email)) addresses.push(email);
+    const address = String(email).trim();
+    if (!addresses.some(a => a.toLowerCase() === address.toLowerCase())) addresses.push(address);
   }
   const result = { subscriptions: Object.keys(subscriptionEmails), subscriptionEmails };
-  if (person) result.savedEmail = String(memberEmailCell_(spreadsheet, person)?.getValue() || '');
+  if (person) {
+    const saved = memberEmailCell_(spreadsheet, person);
+    result.savedEmail = latestEmails_(subscriptions).get(person.id)?.address || String(saved?.getValue() || '');
+  }
   return result;
 }
 
@@ -482,28 +524,34 @@ function setSubscription_(spreadsheet, person, input) {
     throw new Error('Invalid subscription request.');
   }
   const { eventId, subscribe } = input;
-  const email = typeof input.email === 'string' ? input.email.trim() : '';
-  if (subscribe && (email.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email) ||
-      email.startsWith('.') || email.includes('..') || email.includes('.@') || email.indexOf('@') > 64)) {
-    throw new Error('Enter a valid email address.');
-  }
+  const email = subscribe ? validSubscriptionEmail_(input.email) : '';
   const index = spreadsheet.getSheetByName('Events');
   const { columns, width } = eventIndexLayout_(index);
   const event = rows_(index, width).find(row => row[columns.id - 1] === eventId);
   if (subscribe && !event) throw new Error('This market is no longer available.');
   const sheet = makeTab_(spreadsheet, 'Subscriptions', SUBSCRIPTION_COLUMNS);
-  const matching = rows_(sheet, 2).flatMap(([id, owner], i) => id === eventId && keys.includes(owner) ? [i + 2] : []);
+  const rows = rows_(sheet, 4);
+  const matches = ([id, owner]) => id === eventId && keys.includes(owner);
+  const matching = rows.filter(matches);
   const saved = person ? memberEmailCell_(spreadsheet, person) : null;
-  if (subscribe && !matching.length) {
+  if (subscribe && !matching.some(row => row[2])) {
     sheet.appendRow([eventId, keys[0], cellText_(email), pstStamp_(Date.now()), cellText_(event[columns.title - 1])]);
     if (saved) saved.setValue(cellText_(email));
-  } else if (!subscribe) {
-    for (const row of matching.reverse()) sheet.deleteRow(row);
-    if (saved && matching.length) {
-      const remaining = rows_(sheet, 3).filter(([event, owner, address]) => event && owner === person.id && address);
-      const fallback = remaining.length ? remaining[remaining.length - 1][2] : '';
-      const current = saved.getValue();
-      if (!remaining.some(row => row[2] === current)) saved.setValue(cellText_(String(fallback)));
+  } else if (!subscribe && matching.length) {
+    // Only remove a guest duplicate when the browser proves possession of
+    // its key and the signed-in member already subscribed that same address.
+    const guests = person ? subscriberKeys_(null, input) : [];
+    const normalize = value => String(value || '').trim().toLowerCase();
+    const addresses = new Set(matching.map(row => normalize(row[2])).filter(Boolean));
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const [id, owner, address] = rows[i];
+      if (matches(rows[i]) || (id === eventId && guests.includes(owner) && addresses.has(normalize(address)))) {
+        sheet.deleteRow(i + 2);
+      }
+    }
+    if (saved) {
+      const remaining = rows.filter(([id, owner]) => id !== eventId && owner === person.id);
+      saved.setValue(cellText_(latestEmails_(remaining).get(person.id)?.address || ''));
     }
   }
   SpreadsheetApp.flush();
