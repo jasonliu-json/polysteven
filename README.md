@@ -27,7 +27,7 @@ Column E uses the same code as C. To revoke access, clear only C. The link disap
 
 1. Sign in and select **Invite** beside your avatar, or open your account and choose **Invite a friend**.
 2. Enter a nickname of 1–60 characters. Choose a name that is not already in use. It may appear on public bets.
-3. Select **Invite**. This creates a regular participant immediately and displays their private link. If automatic copying is blocked, use **Copy link** or select the link and copy it manually.
+3. Select **Invite**. This creates a regular participant immediately and displays their private link. If automatic copying is blocked, click the copy icon to the right of the read-only link or select the link and copy it manually.
 4. Send the link privately to that person. PolySteven does not send it for you. If you lose it, ask the organizer to retrieve the link from column E.
 
 **Invited by** in column F follows the inviting account’s nickname using its stable ID. Accounts added through the Sheet menu show **Organizer (Sheet)**. Older rows with no recorded inviter are blank. Inviting a friend never grants organizer access.

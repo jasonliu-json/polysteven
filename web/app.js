@@ -849,23 +849,35 @@
       try {
         const friend = await result;
         showModal('Invite for ' + friend.name, `<div class="form">
-          <label>Private sign-in link<textarea class="field" id="invite-link" readonly spellcheck="false"></textarea></label>
+          <div class="invite-result">
+            <span id="link-label">Private sign-in link</span>
+            <div class="invite-row" role="group" aria-labelledby="link-label">
+              <span id="invite-link">${html(friend.link)}</span>
+              <button type="button" id="copy-invite" aria-label="Copy link" title="Copy link">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <rect x="8" y="8" width="13" height="13" rx="2.5"/>
+                  <path d="M15.5 5V4.5A2.5 2.5 0 0 0 13 2H4.5A2.5 2.5 0 0 0 2 4.5V13a2.5 2.5 0 0 0 2.5 2.5H5" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
+            <p class="form-note" id="copy-status" role="status">Copying link…</p>
+          </div>
           <p class="muted form-note">Share only with ${html(friend.name)}. Anyone with the link can sign in as them.</p>
-          <p id="copy-status" role="status">Copying link…</p>
-          <button class="button primary" type="button" id="copy-invite">Copy link</button></div>`);
+        </div>`);
         const field = el('invite-link');
         const status = el('copy-status');
-        field.value = friend.link;
+        const selectLink = () => window.getSelection()?.selectAllChildren(field);
         const report = success => {
           status.textContent = success ? 'Link copied to clipboard.' : 'Select and copy the link manually.';
-          if (!success && field.isConnected) { field.focus(); field.select(); }
+          if (!success && field.isConnected) selectLink();
         };
         el('copy-invite').addEventListener('click', async () => {
-          field.focus();
-          field.select();
           try {
-            if (navigator.clipboard) await navigator.clipboard.writeText(field.value);
-            else if (!document.execCommand('copy')) throw new Error();
+            if (navigator.clipboard) await navigator.clipboard.writeText(friend.link);
+            else {
+              selectLink();
+              if (!document.execCommand('copy')) throw new Error();
+            }
             report(true);
           } catch { report(false); }
         });

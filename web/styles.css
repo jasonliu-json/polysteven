@@ -188,6 +188,13 @@ dialog::backdrop { background: #060e10b8; backdrop-filter: blur(3px); }
 .field { background: #10191a; color: var(--text); padding: 9px 10px; border: 1px solid #435657; border-radius: 8px; width: 100%; }
 select.field { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 26px; }
 textarea.field { resize: vertical; min-height: 85px; }
+.invite-result { display: grid; gap: 6px; min-width: 0; font-size: .9rem; font-weight: 600; }
+.invite-row { display: flex; align-items: center; gap: 10px; padding: 9px 8px 9px 12px; border-radius: 9px; background: var(--bg); }
+#invite-link { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; font-weight: 400; }
+#copy-invite { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border: 1px solid #42594e; border-radius: 8px; background: var(--mint-dark); color: var(--mint); }
+#copy-invite:hover { background: #324e3d; }
+#copy-invite:active { background: #42594e; }
+#copy-status { color: var(--mint); font-weight: 400; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
 .form-note, .form-error { font-size: .88rem; }
 .form-error { color: var(--rose); }
