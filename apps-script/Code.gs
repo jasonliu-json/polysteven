@@ -7,7 +7,7 @@ const SESSION_REFRESH_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * SESSION_REFRESH_MS;
 const SITE_KEY_HASH = 'POLYSTEVEN_SITE_KEY_HASH';
 const PUBLIC_SITE_ENABLED = 'POLYSTEVEN_PUBLIC_SITE_ENABLED';
-const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'bet', 'removeBet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
+const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'inviteMember', 'bet', 'removeBet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
 const EVENT_HEADERS = {
   id: 'ID', title: 'Question', category: 'Category', closes: 'Closes at (PST)', currency: 'Currency',
   outcome: 'Outcome', tab: 'Event tab', showBettors: 'Show bettor names', min: 'Minimum bet',
@@ -252,11 +252,16 @@ function marketRequest(credential, action, input) {
       return true;
     }
     const spreadsheet = spreadsheet_();
-    const users = rows_(spreadsheet.getSheetByName('Participants'), USER_COLUMNS.length)
+    const participants = spreadsheet.getSheetByName('Participants');
+    const users = rows_(participants, USER_COLUMNS.length)
       .filter(row => row[0]).map(([id, name, invite, admin]) => ({ id, name, invite, admin: admin === true }));
     // Invite authentication still works for pages left open before the update.
     const person = hasSession ? sessionUser_(properties, credential, users) : users.find(user => user.invite === credential);
     if (!person) throw new Error('Your invite code is invalid.');
+    if (action === 'inviteMember') {
+      if (!hasSession) throw new Error('Sign in to invite a friend.');
+      return inviteMember_(participants, users, person, input);
+    }
     const index = spreadsheet.getSheetByName('Events');
     // Use one clock reading under the lock for both the snapshot and the trade.
     const now = Date.now();
@@ -362,7 +367,12 @@ function makeTab_(spreadsheet, name, headings) {
 function prepareInviteLinks_(sheet) {
   const headers = sheet.getRange(1, 1, 1, USER_COLUMNS.length).getValues()[0];
   if (USER_COLUMNS.some((name, i) => headers[i] !== name)) throw new Error('Unexpected Participants layout.');
-  if (sheet.getMaxColumns() === 4) sheet.insertColumnAfter(4);
+  const columns = sheet.getMaxColumns();
+  if (columns < 6) sheet.insertColumnsAfter(columns, 6 - columns);
+  const inviter = sheet.getRange('F1');
+  if (inviter.getValue() !== 'Invited by' && !sheet.getRange('F:F').isBlank()) {
+    throw new Error('Column F of Participants is already in use.');
+  }
   const header = sheet.getRange('E1');
   if (header.getValue() !== 'Invite link' && !sheet.getRange('E:E').isBlank()) {
     throw new Error('Column E of Participants is already in use.');
@@ -370,13 +380,32 @@ function prepareInviteLinks_(sheet) {
   header.setValue('Invite link').setFontWeight('bold')
     .setNote('Private sign-in links. Share each link only with its owner. Never share the organizer link.');
   sheet.setColumnWidth(5, 530);
+  inviter.setValue('Invited by').setFontWeight('bold')
+    .setNote('The inviting participant’s current nickname. Blank if no inviter was recorded.');
+  sheet.setColumnWidth(6, 200);
   const count = sheet.getLastRow() - 1;
   if (count > 0) sheet.getRange(2, 5, count, 1).setFormula(INVITE_LINK_FORMULA);
 }
 
-function addUser_(sheet, name, isAdmin) {
+function inviteMember_(sheet, users, person, input) {
+  const name = typeof input?.name === 'string' ? input.name.trim() : '';
+  if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name)) {
+    throw new Error('Enter a nickname of 1 to 60 characters on one line.');
+  }
+  const key = value => String(value).trim().normalize('NFKC').toLowerCase();
+  if (users.some(user => key(user.name) === key(name))) {
+    throw new Error('That nickname is already in use. Choose another or ask the organizer for the original link.');
+  }
+  if (sheet.getRange('F1').getValue() !== 'Invited by') throw new Error('Ask the organizer to finish setting up invitations.');
+  // Only the authenticated account can be the inviter. The lookup follows renames.
+  const inviter = `=IFNA(VLOOKUP("${String(person.id).replace(/"/g, '""')}",A:B,2,FALSE),"Former participant")`;
+  const code = addUser_(sheet, name, false, inviter);
+  return { name, link: INVITE_URL + code };
+}
+
+function addUser_(sheet, name, isAdmin, inviter = 'Organizer (Sheet)') {
   const invite = 'fc_' + Utilities.getUuid().replace(/-/g, '');
-  sheet.appendRow([Utilities.getUuid(), cellText_(name), invite, isAdmin, INVITE_LINK_FORMULA]);
+  sheet.appendRow([Utilities.getUuid(), cellText_(name), invite, isAdmin, INVITE_LINK_FORMULA, isAdmin ? '' : inviter]);
   SpreadsheetApp.flush();
   return invite;
 }

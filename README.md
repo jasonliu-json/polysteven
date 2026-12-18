@@ -6,7 +6,7 @@
 
 | Task | Where to do it |
 | --- | --- |
-| Create an invite | Google Sheets → **PolySteven → Add participant** |
+| Create an invite | Live site → **Invite**, or Google Sheets → **PolySteven → Add participant** |
 | Set an event’s bet limits | **Events** → **Minimum bet** (I) and **Maximum bet** (J). For a draft, use **Market draft** → B9 and B10. |
 | Start a market | Google Sheets → **PolySteven → New market**, then **Publish market draft** |
 | Close betting | Wait for the deadline in **Events**. To close early, update that market’s deadline in column D. |
@@ -19,9 +19,18 @@
 2. Choose **PolySteven → Add participant**. Enter a recognizable display name or nickname and click **OK**. The dialog shows the new private link and manual code.
 3. In **Participants**, find the nickname in B. Copy the **Invite link** from E and send it privately to that person. Anyone who has the link can act as that participant. Never share the organizer’s link or code (the row with `TRUE` in D).
 4. Opening the link signs the recipient in, replacing any account already signed in on that browser. The site removes the invite from the address bar and remembers the session. Check the displayed name before placing a bet. To switch devices, open the original link on the new device.
-5. As a fallback, the recipient can visit [PolySteven](https://polysteven.com/) and enter their code from C when they choose **Yes** or **No**. Enter the stake and click **Place bet**. **My activity** shows recorded bets.
+5. As a fallback, the recipient can visit [PolySteven](https://polysteven.com/) and click **Sign in** in the header and enter their code from C. They can also sign in after choosing **Yes** or **No** on a market. Enter the stake and click **Place bet**. **My activity** shows recorded bets.
 
-Column E uses the same code as C. To revoke access, clear only C. The link disappears and previous sessions fail their next server check. Keep the ID and name for historical bets. Replacing C with a fresh unique code updates E automatically. Leave the formulas in E intact. For a Sheet created before invite links, run **PolySteven → Set up this spreadsheet** once after updating the script to fill E.
+Column E uses the same code as C. To revoke access, clear only C. The link disappears and previous sessions fail their next server check. Keep the ID and name for historical bets. Replacing C with a fresh unique code updates E automatically. Leave the formulas in E intact. For a Sheet created before invite links, run **PolySteven → Set up this spreadsheet** once after updating the script to set up E and F.
+
+### Invite a friend from the website
+
+1. Sign in and select **Invite** beside your avatar, or open your account and choose **Invite a friend**.
+2. Enter a nickname of 1–60 characters. Choose a name that is not already in use. It may appear on public bets.
+3. Select **Invite**. This creates a regular participant immediately and displays their private link. If automatic copying is blocked, use **Copy link** or select the link and copy it manually.
+4. Send the link privately to that person. PolySteven does not send it for you. If you lose it, ask the organizer to retrieve the link from column E.
+
+**Invited by** in column F follows the inviting account’s nickname using its stable ID. Accounts added through the Sheet menu show **Organizer (Sheet)**. Older rows with no recorded inviter are blank. Inviting a friend never grants organizer access.
 
 ## 2. Start betting on a new market
 
@@ -114,6 +123,8 @@ The **Events** and **Events archive** rows link to their event tabs by exact nam
 | [`build.py`](build.py) | Frontend bundler |
 | [`docs/`](docs/) | Built site deployed on GitHub Pages from `main` |
 | [`serve.py`](serve.py) | Optional local website using the shared Sheet |
+
+Run `node tests/invites.cjs`, `node tests/member-invites.cjs` and `node tests/market.cjs` from the repository root to test with synthetic data.
 
 ### Build and publish GitHub Pages
 

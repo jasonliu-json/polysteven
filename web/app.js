@@ -242,9 +242,19 @@
     requestSubmit(el('signin'), fields => signIn(String(fields.get('invite')).trim()));
   }
 
-  function signinForm(message = '') {
-    return `<form class="form" id="signin"><label>Invite code<input name="invite" class="field" required type="password" autocomplete="off" maxlength="35" autofocus></label>
-      <p class="form-error" role="alert">${html(message)}</p><button class="button primary" type="submit">Join markets</button></form>`;
+  function signinForm(message = '', id = 'signin') {
+    return `<form class="form" id="${id}"><label>Invite code<input name="invite" class="field" required type="password" autocomplete="off" maxlength="35" autofocus></label>
+      <p class="form-error" role="alert">${html(message)}</p><button class="button primary" type="submit">Sign in</button></form>`;
+  }
+
+  function openSignIn(message = '') {
+    showModal(message ? 'Invite link failed' : 'Sign in',
+      `<p class="dialog-text muted">${html(message || 'Enter your private invite code.')}</p>${signinForm('', 'dialog-signin')}`);
+    requestSubmit(el('dialog-signin'), async fields => {
+      await signIn(String(fields.get('invite')).trim());
+      modal.close();
+      announce('Signed in as ' + snapshot.user.name);
+    });
   }
 
   function promptToJoin(event, side) {
@@ -593,8 +603,12 @@
       if (link.dataset.nav === page) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
-    el('header-tools').innerHTML = user ? `<span class="mode"><i class="dot"></i>${live ? 'Member access' : 'Demo mode'}</span>
-      <button class="avatar" id="profile" type="button" aria-label="Account for ${html(user.name)}">${html(initials(user.name))}</button>` : '';
+    const memberAction = live
+      ? '<button class="button" id="invite-friend" type="button">Invite</button>'
+      : '<span class="mode"><i class="dot"></i>Demo mode</span>';
+    el('header-tools').innerHTML = user ? `${memberAction}
+      <button class="avatar" id="profile" type="button" aria-label="Account for ${html(user.name)}">${html(initials(user.name))}</button>`
+      : '<button class="button primary" id="sign-in" type="button">Sign in</button>';
     el('footer-mode').textContent = live ? 'Google Sheets' : 'Sample markets · saved in this browser';
     if (!user && page !== 'markets') {
       const title = page === 'activity' ? 'My activity' : 'Balance ledger';
@@ -799,9 +813,74 @@
     }));
   }
 
+  // Start the write during the click, even on browsers that require a user
+  // gesture before the server has finished generating the link.
+  async function copyInvite(result) {
+    try {
+      if (navigator.clipboard?.write && window.ClipboardItem) {
+        const data = result.then(({ link }) => new Blob([link], { type: 'text/plain' }));
+        data.catch(() => {}); // The API error is displayed in the form.
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': data })]);
+      } else {
+        const { link } = await result;
+        await navigator.clipboard.writeText(link);
+      }
+      return true;
+    } catch { return false; }
+  }
+
+  function openInvite() {
+    if (!live || !snapshot?.user || waiting) return;
+    showModal('Invite a friend', `<form class="form" id="invite-form">
+      <label>Nickname<input class="field" name="name" required maxlength="60" autocomplete="off" autofocus></label>
+      <p class="muted form-note">This name can appear on public bets. You’ll get a private sign-in link to share.</p>
+      <p class="form-error" role="alert"></p>
+      <button class="button primary" type="submit">Invite</button></form>`);
+    const form = el('invite-form');
+    form.elements.name.focus();
+    requestSubmit(form, async fields => {
+      const name = String(fields.get('name')).trim();
+      if (!name) throw new Error('Enter a nickname.');
+      const button = form.querySelector('button[type=submit]');
+      button.textContent = 'Creating invite…';
+      form.elements.name.readOnly = true;
+      const result = api('inviteMember', { name });
+      const copied = copyInvite(result);
+      try {
+        const friend = await result;
+        showModal('Invite for ' + friend.name, `<div class="form">
+          <label>Private sign-in link<textarea class="field" id="invite-link" readonly spellcheck="false"></textarea></label>
+          <p class="muted form-note">Share only with ${html(friend.name)}. Anyone with the link can sign in as them.</p>
+          <p id="copy-status" role="status">Copying link…</p>
+          <button class="button primary" type="button" id="copy-invite">Copy link</button></div>`);
+        const field = el('invite-link');
+        const status = el('copy-status');
+        field.value = friend.link;
+        const report = success => {
+          status.textContent = success ? 'Link copied to clipboard.' : 'Select and copy the link manually.';
+          if (!success && field.isConnected) { field.focus(); field.select(); }
+        };
+        el('copy-invite').addEventListener('click', async () => {
+          field.focus();
+          field.select();
+          try {
+            if (navigator.clipboard) await navigator.clipboard.writeText(field.value);
+            else if (!document.execCommand('copy')) throw new Error();
+            report(true);
+          } catch { report(false); }
+        });
+        copied.then(report);
+      } finally {
+        form.elements.name.readOnly = false;
+        button.textContent = 'Invite';
+      }
+    });
+  }
+
   function openProfile() {
     showModal(snapshot.user.name, `<p class="dialog-text muted">${snapshot.user.admin ? 'Market organizer' : 'Participant'}
-      ${live ? ' · Google Sheets' : ' · Demo account'}</p>${live ? '<button class="button" id="sign-out" type="button">Sign out</button>' : ''}`);
+      ${live ? ' · Google Sheets' : ' · Demo account'}</p>${live ? '<div class="settle-buttons"><button class="button primary" id="profile-invite" type="button">Invite a friend</button><button class="button" id="sign-out" type="button">Sign out</button></div>' : ''}`);
+    el('profile-invite')?.addEventListener('click', openInvite);
     el('sign-out')?.addEventListener('click', async () => {
       const current = session;
       if (cookieSite) {
@@ -859,6 +938,9 @@
     }
   });
   el('header-tools').addEventListener('click', event => {
+    if (waiting) return;
+    if (event.target.closest('#sign-in')) openSignIn();
+    if (event.target.closest('#invite-friend')) openInvite();
     if (event.target.closest('#profile')) openProfile();
   });
   modal.addEventListener('click', event => {
@@ -933,11 +1015,7 @@
         render();
         if (inviteError) {
           const current = snapshot.user ? ' You’re still signed in as ' + snapshot.user.name + '.' : '';
-          showModal('Invite link failed', `<p class="dialog-text">${html(inviteError + current)}</p>${signinForm()}`);
-          requestSubmit(el('signin'), async fields => {
-            await signIn(String(fields.get('invite')).trim());
-            modal.close();
-          });
+          openSignIn(inviteError + current);
         }
       } catch (error) {
         if (id !== refreshId || activeSession !== session) return;
