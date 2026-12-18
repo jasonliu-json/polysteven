@@ -441,16 +441,13 @@
         <div class="market-controls"><div class="filters" role="group" aria-label="Filter by market status">
           ${[['all', 'All'], ['open', 'Open'], ['resolved', 'Resolved']].map(([value, label]) => `<button class="filter" type="button" data-filter="${value}" aria-pressed="${value === filter}">${label} <span class="count" id="count-${value}"></span></button>`).join('')}</div>
           <label class="search"><span class="search-icon" aria-hidden="true"></span><input type="search" id="search" aria-label="Search markets" placeholder="Search markets" value="${html(query)}"></label></div>
-        <div class="grid" id="market-grid"></div></section>
-      ${activityLog(snapshot.events, true)}`;
+        <div class="grid" id="market-grid"></div></section>`;
     renderCards();
     el('search').addEventListener('input', event => { query = event.target.value; renderCards(); });
   }
 
-  function activityLog(events, includeMarket = false) {
-    const items = events.flatMap(event => (event.log || []).map(entry => ({ event, entry })))
-      .sort((a, b) => b.entry.at.localeCompare(a.entry.at));
-    const rows = items.map(({ event, entry }) => {
+  function activityLog(event) {
+    const rows = (event.log || []).map(entry => {
       const allocated = entry.action === 'Allocated';
       const added = entry.action !== 'Removed';
       const sign = added ? '+' : '−';
@@ -459,10 +456,7 @@
       const description = allocated ? 'received opening ' + side + 'shares' :
         (added ? 'added' : 'removed') + ' a ' + side + 'bet';
       return `<li>
-        <div class="log-description">
-          <div><strong>${html(entry.name || 'A bettor')}</strong> ${description}</div>
-          ${includeMarket ? `<a href="${eventLink(event)}">${html(event.title)}</a>` : ''}
-        </div>
+        <div class="log-description"><strong>${html(entry.name || 'A bettor')}</strong> ${description}</div>
         ${allocated && entry.microshares != null ? `<div class="log-change"><strong class="${color}">+${formatShares(entry.microshares)} shares</strong></div>`
           : entry.cents != null ? `<div class="log-change">
           <strong class="${color}">${sign}${amount(entry.cents, event)}</strong>
@@ -637,7 +631,7 @@
         </section>
           ${user ? `<section class="panel"><h2>Your bets</h2>${betList(bets)}</section>` : ''}
           ${live ? updatesPanel(event) : ''}</div></div>
-      ${activityLog([event])}`;
+      ${activityLog(event)}`;
     if (live) bindUpdates(event);
   }
 
@@ -950,7 +944,6 @@
     if (!live || !snapshot?.user || waiting) return;
     showModal('Invite a friend', `<form class="form" id="invite-form">
       <label>Nickname<input class="field" name="name" required maxlength="60" autocomplete="off" autofocus></label>
-      <p class="muted form-note">This name can appear on public bets. You’ll get a private sign-in link to share.</p>
       <p class="form-error" role="alert"></p>
       <button class="button primary" type="submit">Invite</button></form>`);
     const form = el('invite-form');
@@ -979,7 +972,6 @@
             </div>
             <p class="form-note" id="copy-status" role="status">Copying link…</p>
           </div>
-          <p class="muted form-note">Share only with ${html(friend.name)}. Anyone with the link can sign in as them.</p>
         </div>`);
         const field = el('invite-link');
         const status = el('copy-status');

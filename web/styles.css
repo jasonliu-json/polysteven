@@ -118,7 +118,6 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .event-log ol { max-height: 32rem; overflow: auto; }
 .event-log li { display: flex; gap: 18px; align-items: center; padding-right: 6px; }
 .log-description { flex: 1; overflow-wrap: anywhere; }
-.log-description a { font-size: .87rem; color: var(--muted); text-decoration: underline; }
 .log-change { text-align: right; font-variant-numeric: tabular-nums; }
 .event-log time { width: 15rem; text-align: right; }
 .card-link { display: block; text-align: center; margin-top: auto; }
