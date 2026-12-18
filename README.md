@@ -96,6 +96,14 @@ The private **Event log** tab combines the listed markets and shows changes in t
 
 The featured girlfriend market settles opening shares and later purchases together. Winners divide the losing stakes by their proportion of all winning shares. Other markets keep pre-cutover stakes and share-priced stakes in separate pools. Winning bets in the original pool split losing stakes by amount staked. Winning bets in the new pool split losing stakes by the number of shares bought. For example, if you hold one quarter of the winning shares, your profit is one quarter of the losing stakes in that pool. The app offsets each person’s wins and losses before preparing balances. Voided markets and pools with stakes on only one side produce no balances.
 
+### Manage email subscriptions
+
+On a market page, enter an email address under **Email updates** and click **Subscribe**. After the save succeeds, the panel shows **Subscribed** and **Unsubscribe**. Unsubscribing removes the address for this market. Each market has a separate list.
+
+Members can manage subscriptions made while signed in from any device using the same account. Guest subscriptions are tied to the browser that created them. Clearing site data removes guest access to that subscription. The organizer can remove its row if needed.
+
+The private **Subscriptions** tab records the event ID, subscriber ID, email, signup time in PST, and market title. Guest IDs are hashed. Keep the tab private. The app collects signups for the organizer and does not automatically send mail. Use only the current addresses for the specific event and keep recipients private.
+
 ## 4. Review and record balances
 
 Open **Balances** to see who owes whom, the amount, the market and the settlement status. The organizer sees the full ledger. Each participant sees the balances they owe or are owed.
@@ -124,7 +132,7 @@ The **Events** and **Events archive** rows link to their event tabs by exact nam
 | [`docs/`](docs/) | Built site deployed on GitHub Pages from `main` |
 | [`serve.py`](serve.py) | Optional local website using the shared Sheet |
 
-Run `node tests/invites.cjs`, `node tests/member-invites.cjs` and `node tests/market.cjs` from the repository root to test with synthetic data.
+Run `node tests/invites.cjs`, `node tests/member-invites.cjs`, `node tests/subscriptions.cjs` and `node tests/market.cjs` from the repository root to test with synthetic data.
 
 ### Build and publish GitHub Pages
 

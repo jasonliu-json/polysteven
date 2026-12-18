@@ -16,7 +16,7 @@ PROJECT = Path(__file__).resolve().parent
 COOKIE = "polysteven_session"
 SESSION = re.compile(r"fcs_[a-f0-9]{64}")
 INVITE = re.compile(r"fc_[a-f0-9]{32}")
-ACTIONS = {"state", "signIn", "signOut", "inviteMember", "bet", "removeBet", "previewResolution", "resolve", "settle", "setBettorVisibility", "setBetLimits"}
+ACTIONS = {"state", "signIn", "signOut", "inviteMember", "setSubscription", "bet", "removeBet", "previewResolution", "resolve", "settle", "setBettorVisibility", "setBetLimits"}
 MAX_AGE = 90 * 86400
 
 
@@ -92,7 +92,7 @@ class Site(BaseHTTPRequestHandler):
                 invite = body.get("invite")
                 if not isinstance(invite, str) or not INVITE.fullmatch(invite):
                     return self.send_json({"error": "Enter a valid invite code."}, HTTPStatus.BAD_REQUEST)
-                result = self.call_sheet(action, invite)
+                result = self.call_sheet(action, invite, inputs)
                 if "error" in result:
                     return self.send_json(result, HTTPStatus.UNAUTHORIZED)
                 joined = result["result"]
@@ -103,14 +103,14 @@ class Site(BaseHTTPRequestHandler):
                 if token:
                     self.call_sheet(action, token)
                 return self.send_json({"result": True}, cookie="")
-            if not token and action != "state":
+            if not token and action not in ("state", "setSubscription"):
                 return self.send_json({"error": "Join with your invite code first."}, HTTPStatus.UNAUTHORIZED)
 
-            result = self.call_sheet(action if token else "browse", token, inputs)
+            result = self.call_sheet("browse" if not token and action == "state" else action, token, inputs)
             error = result.get("error", "")
             if token and error.startswith("Your sign-in expired."):
                 if action == "state":
-                    return self.send_json(self.call_sheet("browse"), cookie="")
+                    return self.send_json(self.call_sheet("browse", inputs=inputs), cookie="")
                 return self.send_json(result, HTTPStatus.UNAUTHORIZED, cookie="")
             return self.send_json(result)
         except (KeyError, OSError, TypeError, ValueError):

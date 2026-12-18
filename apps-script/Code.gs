@@ -7,7 +7,8 @@ const SESSION_REFRESH_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 90 * SESSION_REFRESH_MS;
 const SITE_KEY_HASH = 'POLYSTEVEN_SITE_KEY_HASH';
 const PUBLIC_SITE_ENABLED = 'POLYSTEVEN_PUBLIC_SITE_ENABLED';
-const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'inviteMember', 'bet', 'removeBet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
+const SITE_ACTIONS = ['state', 'signIn', 'signOut', 'inviteMember', 'setSubscription', 'bet', 'removeBet', 'previewResolution', 'resolve', 'settle', 'setBettorVisibility', 'setBetLimits'];
+const SUBSCRIPTION_COLUMNS = ['Event ID', 'Subscriber', 'Email', 'Subscribed at (PST)', 'Market'];
 const EVENT_HEADERS = {
   id: 'ID', title: 'Question', category: 'Category', closes: 'Closes at (PST)', currency: 'Currency',
   outcome: 'Outcome', tab: 'Event tab', showBettors: 'Show bettor names', min: 'Minimum bet',
@@ -55,10 +56,15 @@ function doPost(request) {
         const users = events.some(event => event.showBettors)
           ? rows_(spreadsheet.getSheetByName('Participants'), 2).map(([id, name]) => ({ id, name }))
           : [];
-        return Market.browse(events, users, now);
+        const result = Market.browse(events, users, now);
+        result.subscriptions = subscriptionIds_(spreadsheet, null, body.input);
+        return result;
       }) });
     }
     if (!SITE_ACTIONS.includes(body.action)) return siteResponse_({ error: 'Unknown action.' });
+    if (body.action === 'setSubscription' && body.credential === '') {
+      return siteResponse_({ result: withLock_(() => setSubscription_(spreadsheet_(), null, body.input)) });
+    }
     if (!localSite && body.action !== 'signIn' &&
         (typeof body.credential !== 'string' || !SESSION_PATTERN.test(body.credential))) {
       return siteResponse_({ error: 'Your sign-in expired. Enter your invite code again.' });
@@ -97,6 +103,7 @@ function setupForecast_() {
   const code = withLock_(() => {
     if (properties.getProperty(FORECAST_SHEET_KEY)) {
       prepareInviteLinks_(spreadsheet.getSheetByName('Participants'));
+      prepareSubscriptions_(spreadsheet);
       return '';
     }
     const index = makeTab_(spreadsheet, 'Events', Object.values(EVENT_HEADERS));
@@ -104,6 +111,7 @@ function setupForecast_() {
     index.getRange('D2:D').setNumberFormat('@').setNote(PST_DEADLINE_NOTE);
     const users = makeTab_(spreadsheet, 'Participants', USER_COLUMNS);
     prepareInviteLinks_(users);
+    prepareSubscriptions_(spreadsheet);
     prepareLogView_(spreadsheet);
     const organizer = rows_(users, USER_COLUMNS.length).find(row => row[3] === true);
     const invite = organizer ? organizer[2] : addUser_(users, 'Organizer', true);
@@ -258,6 +266,10 @@ function marketRequest(credential, action, input) {
     // Invite authentication still works for pages left open before the update.
     const person = hasSession ? sessionUser_(properties, credential, users) : users.find(user => user.invite === credential);
     if (!person) throw new Error('Your invite code is invalid.');
+    if (action === 'setSubscription') {
+      if (!hasSession) throw new Error('Sign in again to manage updates.');
+      return setSubscription_(spreadsheet, person, input);
+    }
     if (action === 'inviteMember') {
       if (!hasSession) throw new Error('Sign in to invite a friend.');
       return inviteMember_(participants, users, person, input);
@@ -271,8 +283,12 @@ function marketRequest(credential, action, input) {
     const archivedEvents = archive ? readEvents_(spreadsheet, archive,
       ({ id, currency, outcome }) => !activeIds.has(id) && currency !== 'PTS' && ['YES', 'NO'].includes(outcome)) : [];
     const data = { users, events, archivedEvents };
+    const state = () => ({
+      ...Market.publicState(data, person.id, now),
+      subscriptions: subscriptionIds_(spreadsheet, person, input)
+    });
     if (action === 'signIn') {
-      const snapshot = Market.publicState(data, person.id, now);
+      const snapshot = state();
       return { token: createSession_(properties, person), snapshot };
     }
     if (action === 'previewResolution') return Market.previewResolution(data, person, input || {}, now);
@@ -283,8 +299,57 @@ function marketRequest(credential, action, input) {
         SpreadsheetApp.flush();
       }
     }
-    return Market.publicState(data, person.id, now);
+    return state();
   });
+}
+
+function prepareSubscriptions_(spreadsheet) {
+  const sheet = makeTab_(spreadsheet, 'Subscriptions', SUBSCRIPTION_COLUMNS);
+  [310, 380, 250, 245, 360].forEach((width, i) => sheet.setColumnWidth(i + 1, width));
+  sheet.getRange('A2:E').setNumberFormat('@');
+  return sheet;
+}
+
+function subscriberKeys_(person, input) {
+  const keys = person ? [person.id] : [];
+  const key = input?.guestKey;
+  if (typeof key === 'string' && /^[a-f0-9]{32}$/.test(key)) keys.push('guest:' + digest_(key));
+  return keys;
+}
+
+// Status reads never need the email column. Only return event IDs to the owner.
+function subscriptionIds_(spreadsheet, person, input) {
+  const keys = subscriberKeys_(person, input);
+  if (!keys.length) return [];
+  const sheet = spreadsheet.getSheetByName('Subscriptions');
+  if (!sheet) return [];
+  return [...new Set(rows_(sheet, 2).filter(([, owner]) => keys.includes(owner)).map(([id]) => id))];
+}
+
+function setSubscription_(spreadsheet, person, input) {
+  const keys = subscriberKeys_(person, input);
+  if (!keys.length || typeof input?.subscribe !== 'boolean' || typeof input.eventId !== 'string' || !input.eventId) {
+    throw new Error('Invalid subscription request.');
+  }
+  const { eventId, subscribe } = input;
+  const email = typeof input.email === 'string' ? input.email.trim() : '';
+  if (subscribe && (email.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email) ||
+      email.startsWith('.') || email.includes('..') || email.includes('.@') || email.indexOf('@') > 64)) {
+    throw new Error('Enter a valid email address.');
+  }
+  const index = spreadsheet.getSheetByName('Events');
+  const { columns, width } = eventIndexLayout_(index);
+  const event = rows_(index, width).find(row => row[columns.id - 1] === eventId);
+  if (subscribe && !event) throw new Error('This market is no longer available.');
+  const sheet = makeTab_(spreadsheet, 'Subscriptions', SUBSCRIPTION_COLUMNS);
+  const matching = rows_(sheet, 2).flatMap(([id, owner], i) => id === eventId && keys.includes(owner) ? [i + 2] : []);
+  if (subscribe && !matching.length) {
+    sheet.appendRow([eventId, keys[0], cellText_(email), pstStamp_(Date.now()), cellText_(event[columns.title - 1])]);
+  } else if (!subscribe) {
+    for (const row of matching.reverse()) sheet.deleteRow(row);
+  }
+  SpreadsheetApp.flush();
+  return { subscriptions: subscriptionIds_(spreadsheet, person, input) };
 }
 
 function digest_(value) {

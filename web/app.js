@@ -11,6 +11,7 @@
   const demoKey = 'forecast-club-demo-v1';
   const sessionKey = pagesSite ? 'polysteven-pages-session' : 'forecast-club-session';
   const legacyInviteKey = 'forecast-club-invite';
+  const guestUpdatesKey = 'polysteven-guest-updates';
   const featuredMarketId = Market.FEATURED_ID;
   const names = ['Alex Morgan', 'Jamie Chen', 'Sam Rivera', 'Taylor Singh', 'Morgan Lee', 'Casey Wilson'];
   const symbols = { Technology: '✧', Sports: '◈', Business: '↗', Culture: '✦', Community: '◎', Other: '◌' };
@@ -71,6 +72,8 @@
   }
 
   function remote(credential, action, input = {}) {
+    const guestKey = storage('localStorage', guestUpdatesKey);
+    if (guestKey) input = { ...input, guestKey };
     if (siteApi) {
       const payload = pagesSite
         ? { channel: 'public', action: action === 'state' && !credential ? 'browse' : action, credential, input }
@@ -222,6 +225,7 @@
       event.preventDefault();
       const error = form.querySelector('.form-error');
       const button = form.querySelector('button[type=submit]');
+      if (button.disabled) return;
       button.disabled = true;
       error.textContent = '';
       waiting++;
@@ -544,6 +548,52 @@
     </section>`;
   }
 
+  function updatesPanel(event) {
+    const subscribed = snapshot.subscriptions?.includes(event.id);
+    return `<section class="panel updates" aria-labelledby="updates-heading">
+      <h2 id="updates-heading">Email updates</h2>
+      <form id="event-updates" class="form">
+        ${subscribed ? `<div class="subscription-status" role="status">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="10" cy="10" r="8.5"/><path d="m6 10 2.7 2.7 5.3-5.3" stroke-linejoin="round" stroke-linecap="round"/>
+          </svg>Subscribed</div>` : `<p class="form-note muted">Join the organizer’s email list for this market.</p>
+          <label>Email address<input class="field" type="email" name="email" placeholder="you@example.com"
+            maxlength="254" autocomplete="email" inputmode="email" required></label>`}
+        <p class="form-error" role="alert"></p>
+        <button type="submit" class="button ${subscribed ? 'quiet' : 'primary'}">${subscribed ? 'Unsubscribe' : 'Subscribe'}</button>
+      </form>
+    </section>`;
+  }
+
+  function bindUpdates(event) {
+    const form = el('event-updates');
+    requestSubmit(form, async fields => {
+      const subscribe = fields.has('email');
+      const email = subscribe ? String(fields.get('email')).trim() : '';
+      if (subscribe && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error('Enter a valid email address.');
+      }
+      if (!snapshot.user && !storage('localStorage', guestUpdatesKey)) {
+        storage('localStorage', guestUpdatesKey, newId().replace(/-/g, ''));
+        if (!storage('localStorage', guestUpdatesKey)) throw new Error('Enable browser storage or sign in to manage updates.');
+      }
+      const button = form.querySelector('button[type=submit]');
+      const label = button.textContent;
+      button.textContent = subscribe ? 'Subscribing…' : 'Unsubscribing…';
+      try {
+        const result = await api('setSubscription', { eventId: event.id, subscribe, email });
+        snapshot.subscriptions = result.subscriptions;
+        if (window.location.hash === eventLink(event)) {
+          render();
+          el('event-updates')?.querySelector('button').focus({ preventScroll: true });
+        }
+        announce(subscribe ? 'Subscribed to email updates.' : 'Unsubscribed from email updates.');
+      } finally {
+        button.textContent = label;
+      }
+    });
+  }
+
   function renderDetail(event) {
     if (!event) {
       app.innerHTML = '<a class="breadcrumb" href="#markets">Markets</a><h1>Market unavailable</h1>';
@@ -576,8 +626,10 @@
           ${state === 'closed' ? `<p class="muted">The organizer can now confirm the outcome.</p>
             ${user?.admin ? `<button class="button primary" type="button" data-resolve="${html(event.id)}">Resolve market</button>` : ''}` : ''}
           ${state === 'resolved' && user ? '<p class="muted">See the settlement balances for this result.</p>' : ''}</section>
+          ${live ? updatesPanel(event) : ''}
           ${user ? `<section class="panel"><h2>Your bets</h2>${betList(bets)}</section>` : ''}</div></div>
       ${activityLog([event])}`;
+    if (live) bindUpdates(event);
   }
 
   function renderActivity() {
@@ -986,13 +1038,18 @@
     }
   });
 
+  function editingPage() {
+    return document.activeElement === el('search') || document.activeElement === el('event-updates')?.elements.email ||
+      Boolean(el('event-updates')?.elements.email?.value);
+  }
+
   async function refresh() {
-    if (!snapshot || !live || waiting || modal.open || document.hidden || document.activeElement === el('search')) return;
+    if (!snapshot || !live || waiting || modal.open || document.hidden || editingPage()) return;
     const id = ++refreshId;
     try {
       const next = await api('state');
       if (id !== refreshId || waiting || modal.open) return;
-      if (document.activeElement === el('search')) return;
+      if (editingPage()) return;
       const changed = JSON.stringify(next) !== JSON.stringify(snapshot);
       snapshot = next;
       if (changed) render();
@@ -1071,7 +1128,7 @@
   }
   if (live) window.setInterval(refresh, 40000);
   window.setInterval(() => {
-    if (snapshot && !modal.open && displayedStatuses !== marketStatuses() && document.activeElement !== el('search')) render();
+    if (snapshot && !waiting && !modal.open && displayedStatuses !== marketStatuses() && !editingPage()) render();
   }, 5000);
   start();
 })();
