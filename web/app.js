@@ -296,10 +296,7 @@
   }
 
   function supplyLabel(event) {
-    if (event.id !== featuredMarketId) return '';
-    if (event.availableMicroshares == null) {
-      return event.projectsOpening ? `<p class="supply">At midnight PST on January 1, 2027, bettors split ${Market.FEATURED_SHARES} shares in proportion to their active stakes.</p>` : '';
-    }
+    if (event.id !== featuredMarketId || event.availableMicroshares == null) return '';
     return `<p class="supply">${formatShares(event.availableMicroshares)} of ${Market.FEATURED_SHARES} shares available across Yes and No${event.availableMicroshares === '0' && event.entryPrices ? '. All shares are held. New bets require someone to remove a bet.' : ''}</p>`;
   }
 
@@ -553,11 +550,13 @@
     return `<section class="panel updates" aria-labelledby="updates-heading">
       <h2 id="updates-heading">Email updates</h2>
       <form id="event-updates" class="form">
-        ${subscribed ? `<div class="subscription-status" role="status">
+        <div class="subscription-status ${subscribed ? 'subscribed' : ''}" role="status">
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-            <circle cx="10" cy="10" r="8.5"/><path d="m6 10 2.7 2.7 5.3-5.3" stroke-linejoin="round" stroke-linecap="round"/>
-          </svg>Subscribed</div>` : `<p class="form-note muted">Join the organizer’s email list for this market.</p>
-          <label>Email address<input class="field" type="email" name="email" placeholder="you@example.com"
+            <circle cx="10" cy="10" r="8.5"/>
+            <path d="${subscribed ? 'm6 10 2.7 2.7 5.3-5.3' : 'M7 7l6 6M13 7l-6 6'}" stroke-linejoin="round" stroke-linecap="round"/>
+          </svg>${subscribed ? 'Subscribed' : 'Not subscribed'}
+        </div>
+        ${subscribed ? '' : `<label>Email address<input class="field" type="email" name="email" placeholder="you@example.com"
             maxlength="254" autocomplete="email" inputmode="email" required></label>`}
         <p class="form-error" role="alert"></p>
         <button type="submit" class="button ${subscribed ? 'quiet' : 'primary'}">${subscribed ? 'Unsubscribe' : 'Subscribe'}</button>
@@ -616,8 +615,6 @@
           ${state === 'open' ? trades(event) + `<p class="muted">${event.entryPrices
             ? 'The entry price determines how many shares you get. Payouts depend on your winning shares and the final share-priced pool.'
             : 'The percentages show how the pool is split. The final payout depends on the pool at closing.'}</p>` : ''}
-          ${state === 'open' && event.id === featuredMarketId && (event.projectsOpening || event.entryPrices)
-            ? '<p class="muted">Each bet keeps its Yes or No side. All winning shares split the losing stakes in one pool.</p>' : ''}
           ${state === 'open' && event.id !== featuredMarketId && !event.entryPrices && Date.parse(event.closesAt) > Market.ENTRY_PRICING_START
             ? '<p class="muted">From midnight PST on January 1, 2027, new bets buy shares in a separate pool. Bets placed before then settle under the current rules.</p>' : ''}
           ${supplyLabel(event)}
@@ -626,8 +623,8 @@
           ${state === 'closed' ? `<p class="muted">The organizer can now confirm the outcome.</p>
             ${user?.admin ? `<button class="button primary" type="button" data-resolve="${html(event.id)}">Resolve market</button>` : ''}` : ''}
           ${state === 'resolved' && user ? '<p class="muted">See the settlement balances for this result.</p>' : ''}</section>
-          ${live ? updatesPanel(event) : ''}
-          ${user ? `<section class="panel"><h2>Your bets</h2>${betList(bets)}</section>` : ''}</div></div>
+          ${user ? `<section class="panel"><h2>Your bets</h2>${betList(bets)}</section>` : ''}
+          ${live ? updatesPanel(event) : ''}</div></div>
       ${activityLog([event])}`;
     if (live) bindUpdates(event);
   }
@@ -732,7 +729,6 @@
         ${Number.isFinite(capacity) ? `<p class="form-note">Available at this price · up to ${amount(Math.min(capacity, event.maxBetCents ?? Infinity), event)}</p>` : ''}
         ${entryPriceCents ? `<p class="form-note">${amount(entryPriceCents, event)} per share · <output id="bet-shares"></output></p>
           <p class="form-note muted">Your share count is locked when the bet is accepted. Winnings depend on the final share-priced pool.</p>` :
-          event.projectsOpening ? supplyLabel(event) :
           '<p class="form-note muted">Your stake is recorded now. Balances are calculated after the outcome is confirmed.</p>'}
         <p class="form-error" role="alert"></p><button class="button primary" type="submit">Place bet</button></form>`);
     const form = el('bet-form');
