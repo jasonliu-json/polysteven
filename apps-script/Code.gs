@@ -19,6 +19,9 @@ const EVENT_SETTINGS = ['showBettors', 'min', 'max'];
 const HKD_BET_DEFAULTS = [10, 200];
 const DRAFT_BET_LIMIT_HEADINGS = ['Minimum per bet', 'Maximum per bet'];
 const USER_COLUMNS = ['ID', 'Name', 'Invite code', 'Organizer'];
+const INVITE_URL = 'https://polysteven.com/#invite/';
+// Keep links out of the participant records read for authentication.
+const INVITE_LINK_FORMULA = `=LET(invite,INDEX(C:C,ROW()),IF(REGEXMATCH(invite&"","${INVITE_PATTERN.source}"),HYPERLINK("${INVITE_URL}"&invite),""))`;
 const ENTRY_PRICE_HEADING = 'Entry price (cents per share)';
 const LOG_HEADERS = [ENTRY_PRICE_HEADING, 'Bet action', 'Share change'];
 
@@ -92,11 +95,15 @@ function setupForecast_() {
   const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
   const properties = PropertiesService.getScriptProperties();
   const code = withLock_(() => {
-    if (properties.getProperty(FORECAST_SHEET_KEY)) return '';
+    if (properties.getProperty(FORECAST_SHEET_KEY)) {
+      prepareInviteLinks_(spreadsheet.getSheetByName('Participants'));
+      return '';
+    }
     const index = makeTab_(spreadsheet, 'Events', Object.values(EVENT_HEADERS));
     index.setColumnWidth(4, 265);
     index.getRange('D2:D').setNumberFormat('@').setNote(PST_DEADLINE_NOTE);
     const users = makeTab_(spreadsheet, 'Participants', USER_COLUMNS);
+    prepareInviteLinks_(users);
     prepareLogView_(spreadsheet);
     const organizer = rows_(users, USER_COLUMNS.length).find(row => row[3] === true);
     const invite = organizer ? organizer[2] : addUser_(users, 'Organizer', true);
@@ -113,7 +120,7 @@ function addForecastUser_() {
   const name = prompt.getResponseText().trim();
   if (!name || name.length > 60) return ui.alert('Use a display name of 1 to 60 characters.');
   const code = withLock_(() => addUser_(spreadsheet_().getSheetByName('Participants'), name, false));
-  ui.alert('Share this invite code privately with ' + name + ':\n\n' + code);
+  ui.alert('Share this link privately with ' + name + ':\n\n' + INVITE_URL + code + '\n\nManual invite code: ' + code);
 }
 
 function openForecastMarketDraft_() {
@@ -352,9 +359,24 @@ function makeTab_(spreadsheet, name, headings) {
   return sheet;
 }
 
+function prepareInviteLinks_(sheet) {
+  const headers = sheet.getRange(1, 1, 1, USER_COLUMNS.length).getValues()[0];
+  if (USER_COLUMNS.some((name, i) => headers[i] !== name)) throw new Error('Unexpected Participants layout.');
+  if (sheet.getMaxColumns() === 4) sheet.insertColumnAfter(4);
+  const header = sheet.getRange('E1');
+  if (header.getValue() !== 'Invite link' && !sheet.getRange('E:E').isBlank()) {
+    throw new Error('Column E of Participants is already in use.');
+  }
+  header.setValue('Invite link').setFontWeight('bold')
+    .setNote('Private sign-in links. Share each link only with its owner. Never share the organizer link.');
+  sheet.setColumnWidth(5, 530);
+  const count = sheet.getLastRow() - 1;
+  if (count > 0) sheet.getRange(2, 5, count, 1).setFormula(INVITE_LINK_FORMULA);
+}
+
 function addUser_(sheet, name, isAdmin) {
   const invite = 'fc_' + Utilities.getUuid().replace(/-/g, '');
-  sheet.appendRow([Utilities.getUuid(), cellText_(name), invite, isAdmin]);
+  sheet.appendRow([Utilities.getUuid(), cellText_(name), invite, isAdmin, INVITE_LINK_FORMULA]);
   SpreadsheetApp.flush();
   return invite;
 }

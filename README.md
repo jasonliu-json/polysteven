@@ -1,6 +1,6 @@
 # PolySteven
 
-[Open PolySteven](https://jasonliu-json.github.io/polysteven/) to browse markets. Members use invite codes to bet and view their own activity. The organizer manages participants and markets from the private Google Sheet and resolves markets on the site.
+[Open PolySteven](https://polysteven.com/) to browse markets. Members use private links or invite codes to bet and view their own activity. The organizer manages participants and markets from the private Google Sheet and resolves markets on the site.
 
 ## Organizer quick reference
 
@@ -16,11 +16,12 @@
 ## 1. Add participants and send invites
 
 1. Open the private Google Sheet with the account that owns or manages it. Wait for the **PolySteven** menu to appear after opening the sheet.
-2. Choose **PolySteven → Add participant**. Enter a recognizable display name or nickname and click **OK**. The dialog shows the new invite code.
-3. Share the [site link](https://jasonliu-json.github.io/polysteven/) and that participant’s code with them privately. The Sheet’s **Participants** tab stores the nickname in column B and its code in column C. Give each person their own code so bets and balances are attributed to the right account.
-4. Tell participants to open a market and choose **Yes** or **No**. The first bet prompts for their code and returns them to the selected side. They enter the stake and click **Place bet**. **My activity** shows their recorded bets. The browser remembers the session for future visits.
+2. Choose **PolySteven → Add participant**. Enter a recognizable display name or nickname and click **OK**. The dialog shows the new private link and manual code.
+3. In **Participants**, find the nickname in B. Copy the **Invite link** from E and send it privately to that person. Anyone who has the link can act as that participant. Never share the organizer’s link or code (the row with `TRUE` in D).
+4. Opening the link signs the recipient in, replacing any account already signed in on that browser. The site removes the invite from the address bar and remembers the session. Check the displayed name before placing a bet. To switch devices, open the original link on the new device.
+5. As a fallback, the recipient can visit [PolySteven](https://polysteven.com/) and enter their code from C when they choose **Yes** or **No**. Enter the stake and click **Place bet**. **My activity** shows recorded bets.
 
-The organizer’s row has **Organizer** set to `TRUE` in column D. Use that row’s code to manage outcomes and see the group’s balances. Keep the spreadsheet and the organizer code private. To revoke a participant’s access, clear their invite code in column C while retaining their participant ID and name for historical bets.
+Column E uses the same code as C. To revoke access, clear only C. The link disappears and previous sessions fail their next server check. Keep the ID and name for historical bets. Replacing C with a fresh unique code updates E automatically. Leave the formulas in E intact. For a Sheet created before invite links, run **PolySteven → Set up this spreadsheet** once after updating the script to fill E.
 
 ## 2. Start betting on a new market
 

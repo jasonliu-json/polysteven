@@ -92,8 +92,9 @@
     });
   }
 
-  async function signIn(code) {
+  async function signIn(code, requestId = refreshId) {
     const joined = await remote(code, 'signIn');
+    if (requestId !== refreshId) throw new Error('Your sign-in changed. Try again.');
     snapshot = joined.snapshot;
     if (!cookieSite) {
       session = joined.token;
@@ -865,7 +866,18 @@
   });
   modal.addEventListener('cancel', event => { if (waiting) event.preventDefault(); });
   window.addEventListener('resize', redraw);
-  window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); app.focus({ preventScroll: true }); });
+  const hasInvite = () => siteApi && /^#invite(?:\/|$)/.test(window.location.hash);
+  window.addEventListener('hashchange', () => {
+    if (hasInvite()) {
+      // Isolate a new account from an in-flight form submission.
+      if (waiting) window.location.reload();
+      else start();
+      return;
+    }
+    render();
+    window.scrollTo(0, 0);
+    app.focus({ preventScroll: true });
+  });
   window.addEventListener('storage', event => {
     if (event.key === sessionKey && session && event.oldValue === session && event.newValue !== session) {
       clearSession();
@@ -891,15 +903,44 @@
 
   async function start() {
     if (!live || siteApi) {
+      const id = ++refreshId;
       if (pagesSite) session = storage('sessionStorage', sessionKey) || storage('localStorage', sessionKey) || '';
+      let inviteError = '';
+      if (hasInvite()) {
+        const code = window.location.hash.slice('#invite/'.length);
+        window.history.replaceState(null, '', '#markets');
+        modal.close();
+        snapshot = undefined;
+        el('header-tools').replaceChildren();
+        app.innerHTML = '<p class="loading">Signing you in…</p>';
+        try {
+          if (!/^fc_[a-f0-9]{32}$/.test(code)) throw new Error('Enter a valid invite code.');
+          await signIn(code, id);
+          announce('Signed in as ' + snapshot.user.name);
+          return;
+        } catch (error) {
+          if (id !== refreshId) return;
+          inviteError = /valid invite code|invite code is invalid/.test(errorText(error))
+            ? 'This link is invalid or has been revoked. Ask the organizer for a new link.'
+            : 'Couldn’t verify this link. Reopen it to try again.';
+        }
+      }
       const activeSession = session;
       try {
         const next = await (siteApi ? remote(activeSession, 'state') : api('state'));
-        if (activeSession !== session) return;
+        if (id !== refreshId || activeSession !== session) return;
         snapshot = next;
         render();
+        if (inviteError) {
+          const current = snapshot.user ? ' You’re still signed in as ' + snapshot.user.name + '.' : '';
+          showModal('Invite link failed', `<p class="dialog-text">${html(inviteError + current)}</p>${signinForm()}`);
+          requestSubmit(el('signin'), async fields => {
+            await signIn(String(fields.get('invite')).trim());
+            modal.close();
+          });
+        }
       } catch (error) {
-        if (activeSession !== session) return;
+        if (id !== refreshId || activeSession !== session) return;
         if (pagesSite && activeSession && sessionExpired(error)) return clearSession(errorText(error));
         app.innerHTML = `<section class="panel signin"><h1>Couldn’t load markets</h1>
           <p class="muted" role="alert">${html(errorText(error))}</p><button class="button primary" id="retry-signin" type="button">Try again</button></section>`;
