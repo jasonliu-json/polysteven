@@ -882,6 +882,15 @@
     el('search').addEventListener('input', event => { query = event.target.value; renderCards(); });
   }
 
+  function betActions(event, bet, includeMarket) {
+    const remove = Market.status(event) === 'open' ? `<button type="button" class="button quiet" data-remove-bet="${html(bet.id)}" data-event="${html(event.id)}">Remove bet</button>` : '';
+    if (!includeMarket || !live) return remove;
+    return `<div class="bet-actions">${remove}
+      <form class="activity-updates" data-update-event="${html(event.id)}" aria-label="Email updates for ${html(event.title)}">
+        ${updateFields(event, true)}
+      </form></div>`;
+  }
+
   function betList(items, includeMarket = false) {
     if (!items.length) return '<p class="muted">No bets yet.</p>';
     return `<ul class="list">${items.map(({ event, bet }) => `<li><div class="list-title">
@@ -891,7 +900,7 @@
       <div class="meta">${includeMarket ? (bet.side === 'YES' ? 'Yes · ' : 'No · ') : ''}${date(bet.at, true)}</div>
       ${bet.openingMicroshares != null ? `<div class="meta">${shareQuantity(bet)} opening shares</div>`
         : bet.entryPriceCents ? `<div class="meta">${shareQuantity(bet)} shares at ${amount(bet.entryPriceCents, event)} each</div>` : ''}
-      ${Market.status(event) === 'open' ? `<button type="button" class="button quiet" data-remove-bet="${html(bet.id)}" data-event="${html(event.id)}">Remove bet</button>` : ''}
+      ${betActions(event, bet, includeMarket)}
       </li>`).join('')}</ul>`;
   }
 
@@ -956,31 +965,51 @@
     </section>`;
   }
 
-  function updatesPanel(event) {
+  function updateFields(event, compact = false) {
     const subscribed = snapshot.subscriptions?.includes(event.id);
     const addresses = snapshot.subscriptionEmails?.[event.id] || [];
-    return `<section class="panel updates" aria-labelledby="updates-heading">
-      <h2 id="updates-heading">Email updates</h2>
-      <form id="event-updates" class="form">
-        <div class="subscription-status ${subscribed ? 'subscribed' : ''}" role="status">
+    const status = `<div class="subscription-status ${subscribed ? 'subscribed' : ''}" role="status">
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
             <circle cx="10" cy="10" r="8.5"/>
             <path d="${subscribed ? 'm6 10 2.7 2.7 5.3-5.3' : 'M7 7l6 6M13 7l-6 6'}" stroke-linejoin="round" stroke-linecap="round"/>
           </svg><span>${subscribed ? 'Subscribed' : 'Not subscribed'}</span>
           ${subscribed && addresses.length ? `<span class="subscription-email">${html(addresses.join(', '))}</span>` : ''}
-        </div>
-        ${subscribed ? '' : `<label>Email address<input class="field" type="email" name="email" placeholder="you@example.com"
-            value="${html(snapshot.user ? snapshot.savedEmail : '')}"
-            maxlength="254" autocomplete="email" inputmode="email" required></label>`}
+        </div>`;
+    const input = `<input class="field" type="email" name="email" placeholder="you@example.com"
+      aria-label="Email address" value="${html(snapshot.user ? snapshot.savedEmail : '')}"
+      maxlength="254" autocomplete="email" inputmode="email" required>`;
+    return `${!compact || subscribed ? status : ''}
+        ${subscribed ? '' : compact ? input : `<label>Email address${input}</label>`}
         <p class="form-error" role="alert"></p>
-        <button type="submit" class="button ${subscribed ? 'quiet' : 'primary'}">${subscribed ? 'Unsubscribe' : 'Subscribe'}</button>
-      </form>
+        <button type="submit" class="button ${subscribed ? 'quiet' : 'primary'}">${subscribed ? 'Unsubscribe' : 'Subscribe'}</button>`;
+  }
+
+  function updatesPanel(event) {
+    return `<section class="panel updates" aria-labelledby="updates-heading">
+      <h2 id="updates-heading">Email updates</h2>
+      <form id="event-updates" class="form">${updateFields(event)}</form>
     </section>`;
   }
 
-  function bindUpdates(event) {
-    const form = el('event-updates');
+  function editingEmail(input) {
+    return input && (document.activeElement === input || input.value !== input.defaultValue);
+  }
+
+  function syncActivityUpdates(event) {
+    // Multiple bets share one subscription. Preserve drafts for other markets.
+    app.querySelectorAll('.activity-updates').forEach(form => {
+      const input = form.elements.email;
+      if (form.dataset.updateEvent === event.id) {
+        form.innerHTML = updateFields(event, true);
+      } else if (input && !editingEmail(input)) {
+        input.value = input.defaultValue = snapshot.savedEmail || '';
+      }
+    });
+  }
+
+  function bindUpdates(event, form = el('event-updates')) {
     requestSubmit(form, async fields => {
+      if (waiting > 1) throw new Error('Please wait for the previous change to finish.');
       const subscribe = fields.has('email');
       const email = subscribe ? String(fields.get('email')).trim() : '';
       if (subscribe && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -998,7 +1027,10 @@
         snapshot.subscriptions = result.subscriptions;
         snapshot.subscriptionEmails = result.subscriptionEmails;
         snapshot.savedEmail = result.savedEmail;
-        if (window.location.hash === eventLink(event)) {
+        if (window.location.hash === '#activity') {
+          syncActivityUpdates(event);
+          form.querySelector('button[type=submit]')?.focus({ preventScroll: true });
+        } else if (window.location.hash === eventLink(event)) {
           render();
           el('event-updates')?.querySelector('button').focus({ preventScroll: true });
         }
@@ -1057,6 +1089,7 @@
         return `<li><div class="list-title"><a href="${eventLink(event)}"><strong>${html(event.title)}</strong></a></div>
           <div class="meta">${own.filter(row => row.state !== 'paid').length} outstanding · ${own.filter(row => row.state === 'paid').length} paid</div></li>`;
       }).join('')}</ul>` : '<p class="muted">No settlement balances yet.</p>'}</section>`;
+    app.querySelectorAll('.activity-updates').forEach(form => bindUpdates(eventFor(form.dataset.updateEvent), form));
   }
 
   function limitSummary(event) {
@@ -1551,9 +1584,8 @@
   });
 
   function editingPage() {
-    const email = el('event-updates')?.elements.email;
     return el('profile-panel')?.hidden === false || document.activeElement === el('search') ||
-      Boolean(email && (document.activeElement === email || email.value !== email.defaultValue));
+      Array.from(document.querySelectorAll('#event-updates input, .activity-updates input')).some(editingEmail);
   }
 
   async function refresh() {

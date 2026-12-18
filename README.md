@@ -111,6 +111,8 @@ The featured girlfriend market settles opening shares and later purchases togeth
 
 On a market page, enter an email address under **Email updates** and click **Subscribe**. After the save succeeds, the panel shows **Subscribed** beside your email address and an **Unsubscribe** button. Unsubscribing removes the address for this market. Each market has a separate list.
 
+You can also subscribe or unsubscribe under **My activity** beside **Remove bet**. If you have several bets on the same market, changing the subscription on any row updates them all. Your bets and subscriptions to other markets stay unchanged.
+
 When you sign in, the app restores your subscriptions and prefills your saved email on other markets. Edit the address before clicking **Subscribe** to use a different one for a particular market. Each event requires its own opt-in. Existing subscriptions keep their original destinations.
 
 In the private **Participants** tab, column G (**Email**) holds the most recently used subscription address and column H (**Subscribed markets**) lists the account’s signups automatically. Leave the formulas in H intact. When someone unsubscribes through the app, the saved email falls back to another active address or clears after the last subscription. Changing G alone changes the prefilled address. It never adds a subscription or redirects existing updates.

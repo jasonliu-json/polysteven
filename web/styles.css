@@ -185,6 +185,19 @@ input::placeholder, textarea::placeholder { color: #9baaa9; }
 .bettor-visibility .button[aria-pressed="true"] { border-color: var(--mint); }
 .list .meta { color: var(--muted); font-size: .85rem; }
 .list .button { margin-top: 8px; }
+.bet-actions { display: flex; align-items: flex-start; gap: 12px; margin-top: 10px; }
+.bet-actions .button { margin-top: 0; }
+.activity-updates { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; width: min(100%, 430px); }
+.activity-updates .field { min-width: 0; height: 42px; }
+.activity-updates .form-error { grid-column: 1 / -1; grid-row: 2; }
+@media (max-width: 640px) {
+  .bet-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .bet-actions .button { padding-inline: 5px; }
+  .activity-updates { display: contents; }
+  .activity-updates .field, .activity-updates .subscription-status { grid-column: 1 / -1; grid-row: 1; }
+  .activity-updates .form-error { grid-row: 3; }
+  .activity-updates:only-child .button { grid-column: 1 / -1; }
+}
 .pill-yes { color: var(--mint); }
 .pill-no { color: var(--rose); }
 dialog { width: min(490px, calc(100% - 26px)); max-height: calc(100% - 28px); overflow: auto; border: 1px solid #4a6259; border-radius: 15px; padding: 23px; background: var(--surface); color: var(--text); }
