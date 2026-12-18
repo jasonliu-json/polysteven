@@ -1469,15 +1469,19 @@ const Market = (() => {
   function stakeControls(input, minimum, maximum) {
     const up = el('stake-up');
     const down = el('stake-down');
+    const clamp = cents => Math.max(minimum, Math.min(maximum, cents));
+    const nextUp = cents => clamp(cents === 1000 ? hkdStepCents : cents + hkdStepCents);
     const sync = () => {
       const cents = Market.parseStake(input.value);
       up.disabled = cents !== null && cents >= maximum;
+      up.title = up.disabled ? 'Maximum stake reached' : 'Increase to HKD ' + (nextUp(cents ?? 0) / 100).toFixed(2);
+      up.setAttribute('aria-label', up.title);
       down.disabled = cents === null || cents <= minimum;
     };
     const adjust = direction => {
       if (waiting || (direction > 0 ? up : down).disabled) return;
       const current = Market.parseStake(input.value) ?? 0;
-      const next = Math.max(minimum, Math.min(maximum, current + direction * hkdStepCents));
+      const next = direction > 0 ? nextUp(current) : clamp(current - hkdStepCents);
       input.value = (next / 100).toFixed(2);
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
@@ -1510,7 +1514,7 @@ const Market = (() => {
         <div class="stake-row">
           <input class="field" id="stake-amount" name="amount" required type="text" inputmode="decimal" placeholder="0.00"
             value="${html(initial)}" autocomplete="off" maxlength="15" ${limits ? 'aria-describedby="bet-limits"' : ''} autofocus>
-          ${hkd ? `<button type="button" class="button" id="stake-up" aria-label="Increase by HKD 50" title="Increase by HKD 50">
+          ${hkd ? `<button type="button" class="button" id="stake-up" aria-label="Increase stake">
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 13l6-6 6 6"/></svg></button>
           <button type="button" class="button" id="stake-down" aria-label="Decrease by HKD 50" title="Decrease by HKD 50">
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button>` : ''}
