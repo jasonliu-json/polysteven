@@ -1130,8 +1130,9 @@
     else if (route.startsWith('market/')) {
       let key = '';
       try { key = decodeURIComponent(route.slice(7)); } catch { /* Ignore malformed market links. */ }
-      detail = eventFor(key) || snapshot.events.find(event => slugs.get(event.id) === key);
-      // Keep links sent before the switch to readable URLs working.
+      const slug = marketAliases.get(key) || key;
+      detail = eventFor(key) || snapshot.events.find(event => slugs.get(event.id) === slug);
+      // Replace legacy IDs and previous names without adding a history entry.
       if (detail && window.location.hash !== eventLink(detail)) {
         window.history.replaceState(window.history.state, '', eventLink(detail));
       }
