@@ -2,6 +2,12 @@
 
 [Open PolySteven](https://polysteven.com/) to browse markets. Members use private links or invite codes to bet and view their own activity. The organizer manages participants and markets from the private Google Sheet and resolves markets on the site.
 
+### Share a market
+
+Open the market and copy its address, for example [polysteven.com/#market/gf-2027](https://polysteven.com/#market/gf-2027). Anyone can browse the link. An older link containing the market ID still opens the same market and updates the address bar. Invite links remain private.
+
+The five initial short names are fixed in [market-links.js](market-links.js). New markets get a short name from their question, with a number added to distinguish duplicates. To keep a generated name through later question edits, pin its ID and name in that file and update both the website and the organizer alerts project. Keep IDs in Sheets unchanged.
+
 ## Organizer quick reference
 
 | Task | Where to do it |
@@ -124,6 +130,12 @@ One **Unsubscribe** clears all repeat signups for your account on that market. I
 Other guest subscriptions are separate. Manage them while signed out in the original browser. Clearing site data removes guest access to that subscription. The organizer can remove its row if needed.
 
 The private **Subscriptions** tab records the event ID, subscriber ID, email, signup time in PST, and market title. Guest IDs are hashed. Keep the tab private. The app collects signups for the organizer and does not automatically send mail. Use only the current addresses for the specific event and keep recipients private.
+
+### Organizer activity emails
+
+The optional standalone **PolySteven Organizer Alerts** Google Apps Script project sends a summary of new activity across all listed markets to one organizer address. In the private **Organizer alerts** sheet, use **B2** to switch updates on or off. B4 shows status and B5 shows the last send time in PST. It checks every five minutes and skips periods with no changes. Re-enabling starts from current activity. This feature operates independently of participant subscriptions.
+
+For a fresh install, create a private standalone Apps Script project. Copy [the alerts script](organizer-alerts/Code.gs) and [the shared market links](market-links.js) into the project as script files. In **Project Settings → Script Properties**, set `POLYSTEVEN_SHEET` to the spreadsheet ID and `POLYSTEVEN_TO` to a single organizer address. Run `installAlerts` as the organizer to authorize the triggers and send the initial summary. Keep this project private and separate from the public web app.
 
 ## 4. Review and record balances
 

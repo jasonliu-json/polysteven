@@ -14,6 +14,7 @@ def render(endpoint=None):
     for marker, source in {
         "APP_STYLES": web / "styles.css",
         "MARKET_LOGIC": PROJECT / "market.js",
+        "MARKET_LINKS": PROJECT / "market-links.js",
         "APP_LOGIC": web / "app.js",
     }.items():
         page = page.replace(f"<!-- {marker} -->", source.read_text(encoding="utf-8").rstrip())

@@ -2,7 +2,8 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
-const source = fs.readFileSync(__dirname + '/../web/app.js', 'utf8');
+const source = fs.readFileSync(__dirname + '/../market-links.js', 'utf8') + '\n' +
+  fs.readFileSync(__dirname + '/../web/app.js', 'utf8');
 const invite = 'fc_' + 'a'.repeat(32);
 const revoked = 'fc_' + 'b'.repeat(32);
 const sessionKey = 'polysteven-pages-session';

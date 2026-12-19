@@ -57,7 +57,8 @@
   }
 
   const shareQuantity = bet => formatShares(Market.pricedShares(bet));
-  const eventLink = event => '#market/' + encodeURIComponent(event.id);
+  let slugs = new Map();
+  const eventLink = event => '#market/' + slugs.get(event.id);
   const eventFor = id => snapshot?.events.find(event => event.id === id);
   const initials = name => name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
   const date = (value, full = false) => (full ? fullDate : shortDate).format(new Date(value)) + ' PST';
@@ -1101,6 +1102,7 @@
 
   function render() {
     if (!snapshot) return;
+    slugs = marketSlugs(snapshot.events);
     displayedStatuses = marketStatuses();
     const route = window.location.hash.slice(1);
     el('event-heading').replaceChildren();
@@ -1126,9 +1128,13 @@
     } else if (page === 'activity') renderActivity();
     else if (page === 'balances') renderBalances();
     else if (route.startsWith('market/')) {
-      let id = '';
-      try { id = decodeURIComponent(route.slice(7)); } catch { /* Ignore malformed market links. */ }
-      detail = eventFor(id);
+      let key = '';
+      try { key = decodeURIComponent(route.slice(7)); } catch { /* Ignore malformed market links. */ }
+      detail = eventFor(key) || snapshot.events.find(event => slugs.get(event.id) === key);
+      // Keep links sent before the switch to readable URLs working.
+      if (detail && window.location.hash !== eventLink(detail)) {
+        window.history.replaceState(window.history.state, '', eventLink(detail));
+      }
       renderDetail(detail);
     } else renderMarkets();
     const target = detail && expandOnDetail ? detail :
